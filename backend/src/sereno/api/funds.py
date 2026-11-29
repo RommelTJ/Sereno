@@ -76,10 +76,12 @@ class FundUpdate(BaseModel):
     so a plan-only edit leaves the name and emoji alone and a rename leaves
     the plan funding. An explicit null emoji clears it. A 0 or blank plan is
     stored as NULL — pausing and clearing are the same state, and "$0 / mo"
-    never renders anywhere."""
+    never renders anywhere. A target is positive, as on create; an explicit
+    null target makes the fund open-ended."""
 
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = None
     emoji: str | None = None
+    target_amount: PositiveFloat | None = None
     monthly_plan: NonNegativeFloat | None = None
 
 
@@ -258,10 +260,14 @@ def apply_monthly_plans(db: sqlite3.Connection, today: date) -> None:
     open-ended fund has no finish line — and months spent at target are
     forgiven rather than owed: a drawdown resumes funding from its own
     month forward instead of backfilling rows the date-ordered balance
-    query would never see. Parallel reads race this catch-up on separate
-    connections — both can read the anchors before either commits — so the
-    insert is OR IGNORE against 0012's one-planned-row-per-fund-per-date
-    unique index: a losing racer is a silent no-op."""
+    query would never see. A target that moves away would undo that
+    forgiveness — the quiet months would all fall short of the new finish
+    line — so update_fund re-anchors the schedule with a restatement
+    when it raises or clears one. Parallel reads race this catch-up on
+    separate connections — both can read the anchors before either
+    commits — so the insert is OR IGNORE against 0012's
+    one-planned-row-per-fund-per-date unique index: a losing racer is a
+    silent no-op."""
     funds = db.execute(
         "SELECT f.id, f.monthly_plan, f.target_amount,"
         " (SELECT e.as_of_date FROM fund_entry e WHERE e.fund_id = f.id"
@@ -334,17 +340,47 @@ def create_fund(fund: FundCreate, db: Db) -> Fund:
 def update_fund(fund_id: int, update: FundUpdate, db: Db) -> Fund:
     """Revises the fund row in place — it is a dimension, not a fact, like
     a category rename, so its identity fields are mutable and the
-    append-only entry history is untouched. Only the fields the body
+    append-only entry history is never rewritten. Only the fields the body
     carries are written: a plan-only edit keeps the name and emoji, and a
-    rename keeps the fund funding. A NULL plan pauses funding without
-    archiving: the balance stays parked and the fund drops out of the
-    monthly catch-up."""
-    if db.execute("SELECT 1 FROM fund WHERE id = ?", (fund_id,)).fetchone() is None:
+    rename keeps the fund funding. A revised target moves the finish line
+    under the balance already parked — lowering it releases nothing — and
+    a NULL target makes the fund open-ended. A target that moves away — a
+    higher one, or none — is the one edit that appends an entry: the
+    catch-up reads the target each time it runs, so the months the fund
+    sat at the old one would all read as owed. The plans due under the
+    old target land first, then a restatement of today's balance becomes
+    the anchor, and funding resumes on the next 1st. A NULL plan pauses
+    funding without archiving: the balance stays parked and the fund
+    drops out of the monthly catch-up."""
+    stored = db.execute("SELECT target_amount FROM fund WHERE id = ?", (fund_id,)).fetchone()
+    if stored is None:
         raise HTTPException(status_code=404, detail="fund not found")
     # exclude_unset, not exclude_none: an omitted emoji keeps the stored
     # one, while an explicit null clears it — and an omitted plan cannot
-    # coalesce an active fund's funding into a pause.
+    # coalesce an active fund's funding into a pause, nor an omitted
+    # target turn the fund open-ended.
     fields = update.model_dump(exclude_unset=True)
+    if "target_amount" in fields:
+        target = fields["target_amount"] = to_cents(fields["target_amount"])
+        old_target = stored["target_amount"]
+        if target != old_target:
+            # The catch-up is lazy, so a revision has to behave as if every
+            # past 1st had already run under the target in force that day:
+            # whatever is still due lands now, before the target changes.
+            today = date.today()
+            apply_monthly_plans(db, today)
+            if old_target is not None and (target is None or target > old_target):
+                # The restatement carries the balance as of today — a
+                # future-dated entry stays ahead of it — and moves
+                # nothing, so the fund log skips it and the headline,
+                # which filters on source, never hears of it.
+                db.execute(
+                    "INSERT INTO fund_entry (fund_id, as_of_date, balance)"
+                    " SELECT ?, ?, COALESCE((SELECT e.balance FROM fund_entry e"
+                    "   WHERE e.fund_id = ? AND e.as_of_date <= ?"
+                    "   ORDER BY e.as_of_date DESC, e.id DESC LIMIT 1), 0)",
+                    (fund_id, today.isoformat(), fund_id, today.isoformat()),
+                )
     if "monthly_plan" in fields:
         fields["monthly_plan"] = to_cents(fields["monthly_plan"] or None)
     if fields:
