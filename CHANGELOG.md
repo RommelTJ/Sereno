@@ -4,6 +4,27 @@ Newest first. Each entry says what changed and why it was worth
 changing; the version it names is the one in the README header and
 in `GET /api/health`.
 
+v3.28.0 — A fund or goal's target can be edited after it is created.
+Targets change over time, but a target could only be set at creation:
+the Edit form offered name, emoji and $ / month, and
+`PUT /api/funds/{id}` silently dropped a `target_amount` — it returned
+200 and changed nothing, so an API caller had no sign the edit failed.
+The endpoint now takes `target_amount`, positive as on create and
+stored in cents; an omitted one keeps the stored target and an explicit
+null makes the fund open-ended. The Edit form on Funds & goals gains a
+Target $ input prefilled with the current target — blank saves as
+open-ended, as on the new-fund form — and the refetch after Save moves
+the progress bar, the `saved / target` amount and the note at once. A
+target lowered below the balance reads fully funded and releases
+nothing. A target that moves away — raised, or cleared — never funds
+the months already past: the monthly-plan catch-up reads the target
+each time it runs, so every month the fund sat at the old target would
+have been charged a contribution after the fact. The revision applies
+what was still due under the old target, then restates today's balance
+as the schedule's anchor, so funding resumes on the next 1st; the
+restatement moves nothing, so the fund log and safe-to-spend never show
+it. No schema or migration changes (issue #197).
+
 v3.27.0 — The header shows the investable portfolio beside net worth.
 Net worth counts the house, so it never said how much money there is to
 spend; the investable total answers that, and now it is on every
