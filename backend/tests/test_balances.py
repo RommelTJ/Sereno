@@ -812,7 +812,12 @@ class TestGetNetWorth:
     def test_empty_database_returns_nulls_and_no_series(self, client):
         response = client.get("/api/net-worth")
         assert response.status_code == 200
-        assert response.json() == {"current": None, "yoy": None, "series": []}
+        assert response.json() == {
+            "current": None,
+            "investable": None,
+            "yoy": None,
+            "series": [],
+        }
 
     def test_net_worth_is_the_sum_of_assets_minus_liabilities(self, client):
         # The design-handoff formula with its illustrative 2026-06 values:
@@ -836,6 +841,32 @@ class TestGetNetWorth:
         body = client.get("/api/net-worth").json()
         assert body["current"] == 1_744_000
         assert body["series"] == [{"month": "2026-06", "net_worth": 1_744_000}]
+
+    def test_investable_sums_only_the_investable_accounts(self, client):
+        # The house, the cash, and the mortgage all move net worth, but none
+        # of them is money the withdrawal portfolio can spend.
+        eth_id = insert_account("Ethereum", "eth", tax_treatment="LTCG", is_investable=1)
+        post_entry(client, eth_id, "2026-06-28", quantity=20, unit_price=3500)
+        usd_balances = [
+            ("VFIAX", "brokerage_fund", 0, 1, 700000),
+            ("Home", "home", 0, 0, 350000),
+            ("Chase checking", "cash", 0, 0, 9000),
+            ("Mortgage", "mortgage", 1, 0, 150000),
+        ]
+        for name, kind, is_liability, is_investable, balance in usd_balances:
+            account_id = insert_account(
+                name, kind, is_liability=is_liability, is_investable=is_investable
+            )
+            post_entry(client, account_id, "2026-06-28", balance_usd=balance)
+        body = client.get("/api/net-worth").json()
+        assert body["investable"] == 770_000
+        assert body["current"] == 979_000
+
+    def test_investable_comes_from_the_latest_month(self, client):
+        fund_id = insert_account("VFIAX", "brokerage_fund", is_investable=1)
+        post_entry(client, fund_id, "2026-05-28", balance_usd=700000)
+        post_entry(client, fund_id, "2026-06-28", balance_usd=712000)
+        assert client.get("/api/net-worth").json()["investable"] == 712_000
 
     def test_yoy_compares_against_the_same_month_a_year_earlier(self, client):
         cash_id = insert_account("Chase checking", "cash")

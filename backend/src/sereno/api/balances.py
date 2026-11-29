@@ -144,7 +144,11 @@ class NetWorthPoint(BaseModel):
 
 
 class NetWorth(BaseModel):
+    """investable is the latest month's total across is_investable accounts —
+    the same row current comes from, and the figure Guardrails divides by."""
+
     current: float | None
+    investable: float | None
     yoy: float | None
     series: list[NetWorthPoint]
 
@@ -332,17 +336,24 @@ def ledger(db: Db, limit: Limit = 12, before: Before = None) -> LedgerPage:
 
 @router.get("/net-worth")
 def net_worth(db: Db) -> NetWorth:
+    rows = db.execute(
+        "SELECT month, net_worth, investable FROM v_net_worth ORDER BY month"
+    ).fetchall()
+    if not rows:
+        return NetWorth(current=None, investable=None, yoy=None, series=[])
     points = [
-        NetWorthPoint(month=row["month"], net_worth=to_dollars(row["net_worth"]))
-        for row in db.execute("SELECT month, net_worth FROM v_net_worth ORDER BY month")
+        NetWorthPoint(month=row["month"], net_worth=to_dollars(row["net_worth"])) for row in rows
     ]
-    if not points:
-        return NetWorth(current=None, yoy=None, series=[])
     current = points[-1]
     baseline_month = f"{int(current.month[:4]) - 1}{current.month[4:]}"
     baseline = next((p.net_worth for p in points if p.month == baseline_month), None)
     yoy = current.net_worth / baseline - 1 if baseline else None
-    return NetWorth(current=current.net_worth, yoy=yoy, series=points[-12:])
+    return NetWorth(
+        current=current.net_worth,
+        investable=to_dollars(rows[-1]["investable"]),
+        yoy=yoy,
+        series=points[-12:],
+    )
 
 
 @router.post("/balance-entries", status_code=201)

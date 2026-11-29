@@ -3,6 +3,15 @@
 What each view shows and which endpoints it reads. The dev server
 serves them at <http://localhost:5173>.
 
+Every screen sits under the same sticky header: the view's title and
+subtitle on the left, and on the right the live totals from
+`GET /api/net-worth`, to the cent. From 768px up that is two stats side
+by side — Investable, the total across the investable accounts, then a
+thin divider and a slightly muted Net worth — because net worth counts
+the house and so doesn't say how much money there is to spend. A
+narrower screen shows Net worth alone, so the header never grows a
+second row on a phone. Either stat reads `$—` until a balance exists.
+
 - **Dashboard** (<http://localhost:5173/>) — the landing view. The net-worth
   hero reads `GET /api/net-worth` live: the current figure, a year-over-year
   pill vs. the same month a year earlier (omitted until 12 months of history
@@ -90,7 +99,7 @@ serves them at <http://localhost:5173>.
   account — and a live net-worth figure that tracks the
   draft before anything is saved. Saving appends one dated row via
   `POST /api/balance-entries` — the latest entry in a month wins and earlier
-  rows are kept as history — then the table and the header net-worth readout
+  rows are kept as history — then the table and the header readouts
   refresh from the API. Below the form, the Quick links card lists the
   user's institution URLs from `GET /api/quick-links` — one click per site
   whose balance is being copied in, each opening in a new tab — managed on
@@ -462,7 +471,7 @@ serves them at <http://localhost:5173>.
   kinds — saved in place via `PUT /api/accounts/{id}`, so accounts
   created here can feed Guardrails, Withdrawal sourcing, and the
   Longevity forecast; liabilities are never classified. Adding or
-  deactivating an account refreshes the header net-worth readout
+  deactivating an account refreshes the header readouts
   immediately, like a Ledger save. Every account and envelope row
   carries a grip handle — drag one (mouse, touch, or keyboard: lift
   with Enter, move with the arrows) to reorder the card, persisted via

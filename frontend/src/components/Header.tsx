@@ -2,11 +2,16 @@ import { useLocation } from 'react-router'
 import { formatUsd } from '../ledger.ts'
 import { NAV_ITEMS } from '../nav.ts'
 import { useNetWorth } from '../netWorth.ts'
+import { useMediaQuery } from '../useMediaQuery.ts'
 
 function Header({ onMenuOpen }: { onMenuOpen: () => void }) {
   const { pathname } = useLocation()
   const item = NAV_ITEMS.find((navItem) => navItem.path === pathname)
   const { netWorth } = useNetWorth()
+  // From md up there is room for both stats, and Investable — the money
+  // that can actually be spent — leads. A phone keeps Net worth alone
+  // rather than grow the sticky header by a second row.
+  const wide = useMediaQuery('(min-width: 48rem)')
 
   return (
     <header className="sticky top-0 z-10 border-b border-card-border bg-header px-4 py-4 sm:px-9">
@@ -36,19 +41,33 @@ function Header({ onMenuOpen }: { onMenuOpen: () => void }) {
           </div>
         </div>
         <div className="flex items-center gap-4">
-          <div className="text-right">
+          {wide && (
+            <div className="text-right">
+              <p className="text-[11px] font-semibold tracking-[1.2px] text-muted-2 uppercase">
+                Investable
+              </p>
+              <p className="num text-lg font-bold">
+                {netWorth?.investable != null
+                  ? formatUsd(netWorth.investable)
+                  : '$—'}
+              </p>
+            </div>
+          )}
+          <div
+            className={
+              wide ? 'border-l border-card-border pl-4 text-right' : 'text-right'
+            }
+          >
             <p className="text-[11px] font-semibold tracking-[1.2px] text-muted-2 uppercase">
               Net worth
             </p>
-            <p className="num text-lg font-bold">
+            <p
+              className={
+                wide ? 'num text-lg font-bold text-muted' : 'num text-lg font-bold'
+              }
+            >
               {netWorth?.current != null ? formatUsd(netWorth.current) : '$—'}
             </p>
-          </div>
-          <div
-            aria-hidden="true"
-            className="flex size-9 items-center justify-center rounded-full bg-sidebar font-bold text-hero-green"
-          >
-            S
           </div>
         </div>
       </div>

@@ -62,7 +62,11 @@ The balances slice:
   grows quadratically with history.
 - `GET /api/net-worth` — current net worth, year-over-year change vs. the same
   month a year earlier (`null` until 12 months of history exist), and the
-  last-12-months series for the sparkline.
+  last-12-months series for the sparkline. `investable` is the same latest
+  month's total across every `is_investable` account — the money that can
+  actually be spent, without the house — and the figure
+  `GET /api/guardrails` divides by, so the header and the guardrails agree;
+  `null`, like `current`, when there are no balances.
 
 The quick links slice (the Ledger's bookmarks):
 

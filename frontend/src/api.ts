@@ -51,8 +51,11 @@ export interface NetWorthPoint {
   net_worth: number
 }
 
+// investable is the newest month's total across the investable accounts —
+// the same month current comes from, and the figure Guardrails divides by.
 export interface NetWorth {
   current: number | null
+  investable: number | null
   yoy: number | null
   series: NetWorthPoint[]
 }

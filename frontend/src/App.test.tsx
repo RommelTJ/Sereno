@@ -54,7 +54,7 @@ describe('App shell', () => {
     }
   })
 
-  it('renders the sticky header with the page title and net-worth slot', () => {
+  it('renders the sticky header with the page title and both stat slots', () => {
     render(<App />)
 
     const header = screen.getByRole('banner')
@@ -62,8 +62,10 @@ describe('App shell', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: 'Dashboard' }),
     ).toBeInTheDocument()
+    expect(within(header).getByText('Investable')).toBeInTheDocument()
     expect(within(header).getByText('Net worth')).toBeInTheDocument()
-    expect(within(header).getByText('$—')).toBeInTheDocument()
+    // Neither stat has a value on an empty database.
+    expect(within(header).getAllByText('$—')).toHaveLength(2)
   })
 
   it('shows the current month in the sidebar footer chip', () => {
