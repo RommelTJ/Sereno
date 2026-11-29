@@ -69,12 +69,6 @@ function Header({ onMenuOpen }: { onMenuOpen: () => void }) {
               {netWorth?.current != null ? formatUsd(netWorth.current) : '$—'}
             </p>
           </div>
-          <div
-            aria-hidden="true"
-            className="flex size-9 items-center justify-center rounded-full bg-sidebar font-bold text-hero-green"
-          >
-            S
-          </div>
         </div>
       </div>
     </header>
