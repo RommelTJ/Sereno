@@ -300,7 +300,8 @@ The funds slice:
   amount so the fund lands exactly on target, and months spent at
   target are forgiven
   rather than owed — a drawdown resumes funding from its own month
-  forward at the normal pace. An open-ended fund (no target) has no
+  forward at the normal pace, and a raised or cleared target resumes it
+  from the next 1st (see `PUT /api/funds/{id}`). An open-ended fund (no target) has no
   finish line, and a goal's target date is a deadline, never a kill
   switch: a dated goal past its date keeps funding until it hits the
   target or its plan is paused.
@@ -353,17 +354,31 @@ The funds slice:
   `drawn_from_fund_id` (else 422). Relinking replaces the old link and
   clears the other column, so a matching mistake can be undone. No
   balance is ever touched. Returns the entry as the fund log reads it.
-- `PUT /api/funds/{id}` — revises the fund's `name`, `emoji` and
-  `monthly_plan` in place — the fund row is a dimension, like a category
-  rename, so its identity fields are mutable and the append-only entry
-  history is untouched. The update is partial: every field is optional
-  and only those the body carries are written, so a plan-only edit keeps
-  the name and a rename keeps the fund funding. An explicit null emoji
-  clears it; an omitted one keeps it. A null plan (0 is normalized to
-  NULL, so "$0 / mo" never renders) pauses funding without archiving:
-  the balance stays parked and the fund drops out of the monthly
-  catch-up until a new plan is set. A blank name or a negative plan is a
-  422; an unknown fund is a 404.
+- `PUT /api/funds/{id}` — revises the fund's `name`, `emoji`,
+  `target_amount` and `monthly_plan` in place — the fund row is a
+  dimension, like a category rename, so its identity fields are mutable
+  and the append-only entry history is never rewritten. The update is
+  partial: every field is optional and only those the body carries are
+  written, so a plan-only edit keeps the name and the target, and a
+  rename keeps the fund funding. An explicit null emoji clears it; an
+  omitted one keeps it. A `target_amount` is positive, as on create; an
+  explicit null makes the fund open-ended, and an omitted one keeps the
+  stored target. The balance already parked stays where it is: a target
+  lowered below it reads "✓ fully funded — ready to spend" and releases
+  nothing. A target that moves away — a higher one, or none — never
+  funds the months already past: the monthly-plan catch-up reads the
+  target each time it runs, so the months the fund sat at the old target
+  would otherwise all read as owed. The contributions still due under
+  the old target land first, then a zero-contribution, null-source
+  `fund_entry` dated today restates the balance as the schedule's new
+  anchor, and funding resumes on the next 1st. That entry moves nothing,
+  so the fund log skips it and safe-to-spend never hears of it; like any
+  entry, it is the fund's latest, so a top-up can no longer be dated
+  before it. A lowered or unchanged target appends nothing. A null plan
+  (0 is normalized to NULL, so "$0 / mo" never renders) pauses funding
+  without archiving: the balance stays parked and the fund drops out of
+  the monthly catch-up until a new plan is set. A blank name, a zero or
+  negative target, or a negative plan is a 422; an unknown fund is a 404.
 - `POST /api/funds/{id}/top-up` — a one-time move between the month's
   safe-to-spend and the fund, the one-off sibling of the automatic
   monthly contribution: appends a `fund_entry` with the delta as its

@@ -289,11 +289,15 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   unchanged value posts nothing, while $0 is a real correction — an
   Edit
   button that opens an inline Name input, the same curated emoji select as
-  the new-fund form, and a $ / month input, each prefilled with the fund's
-  current values — Save revises all three via `PUT /api/funds/{id}` (a
-  blank $ / month pauses funding without archiving, a blank emoji clears
-  it, and a blank name saves nothing) and refetches so the name, emoji and
-  note update, Cancel closes without a request — and an
+  the new-fund form, a Target $ input, and a $ / month input, each
+  prefilled with the fund's current values — Save revises all four via
+  `PUT /api/funds/{id}` (a blank Target $ makes the fund open-ended, as
+  it does on the new-fund form, a blank $ / month pauses funding without
+  archiving, a blank emoji clears it, and a blank name saves nothing) and
+  refetches so the name, emoji, `saved / target` amount, progress bar and
+  note update — a raised target reopens a finished fund, which resumes
+  funding on the next 1st, and a target lowered below the balance turns
+  it accent green — Cancel closes without a request — and an
   Archive button that retires the fund via `POST /api/funds/{id}/archive`
   and refetches the list — a finished goal disappears from the card, the
   total parked, and the safe-to-spend "Funded from" options, and its
