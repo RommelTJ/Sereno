@@ -38,6 +38,16 @@ function Header({ onMenuOpen }: { onMenuOpen: () => void }) {
         <div className="flex items-center gap-4">
           <div className="text-right">
             <p className="text-[11px] font-semibold tracking-[1.2px] text-muted-2 uppercase">
+              Investable
+            </p>
+            <p className="num text-lg font-bold">
+              {netWorth?.investable != null
+                ? formatUsd(netWorth.investable)
+                : '$—'}
+            </p>
+          </div>
+          <div className="border-l border-card-border pl-4 text-right">
+            <p className="text-[11px] font-semibold tracking-[1.2px] text-muted-2 uppercase">
               Net worth
             </p>
             <p className="num text-lg font-bold">
