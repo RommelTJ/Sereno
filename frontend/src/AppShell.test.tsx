@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { ACCOUNTS, LEDGER_PAGE, ledgerPage } from './test/fixtures.ts'
-import { stubApi } from './test/stubs.ts'
+import { stubApi, stubMatchMedia } from './test/stubs.ts'
 import App from './App.tsx'
 
 const EMPTY_BUDGET_MONTH = {
@@ -263,5 +263,51 @@ describe('Header net worth', () => {
     expect(await screen.findByText('$1,754,000.00')).toBeInTheDocument()
     const header = screen.getByRole('banner')
     expect(await within(header).findByText('$1,260,000.00')).toBeInTheDocument()
+  })
+})
+
+describe('Header stats by width', () => {
+  const stubTotals = () =>
+    stubApi({
+      '/api/health': { status: 'ok', version: '1.2.3' },
+      '/api/net-worth': {
+        current: 1_744_000,
+        investable: 1_250_000,
+        yoy: 0.017,
+        series: [],
+      },
+      '/api/budget-month': EMPTY_BUDGET_MONTH,
+      '/api/budget-year': EMPTY_BUDGET_YEAR,
+      '/api/funds': [],
+      '/api/fund-entries': [],
+      '/api/guardrails': null,
+      '/api/forecast': null,
+    })
+
+  it('keeps the phone header to net worth alone, at full strength', async () => {
+    stubMatchMedia(false)
+    stubTotals()
+
+    render(<App />)
+
+    const header = screen.getByRole('banner')
+    const netWorth = await within(header).findByText('$1,744,000.00')
+    expect(netWorth).not.toHaveClass('text-muted')
+    expect(within(header).queryByText('Investable')).not.toBeInTheDocument()
+    expect(within(header).queryByText('$1,250,000.00')).not.toBeInTheDocument()
+  })
+
+  it('mutes net worth from md up, where Investable leads', async () => {
+    stubTotals()
+
+    render(<App />)
+
+    const header = screen.getByRole('banner')
+    expect(await within(header).findByText('$1,744,000.00')).toHaveClass(
+      'text-muted',
+    )
+    expect(within(header).getByText('$1,250,000.00')).not.toHaveClass(
+      'text-muted',
+    )
   })
 })
