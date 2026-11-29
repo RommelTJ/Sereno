@@ -202,13 +202,42 @@ describe('Header net worth', () => {
     expect(await within(header).findByText('$1,744,000.00')).toBeInTheDocument()
   })
 
+  it('shows the investable total beside net worth', async () => {
+    stubApi({
+      '/api/health': { status: 'ok', version: '1.2.3' },
+      '/api/net-worth': {
+        current: 1_744_000,
+        investable: 1_250_000,
+        yoy: 0.017,
+        series: [],
+      },
+      '/api/budget-month': EMPTY_BUDGET_MONTH,
+      '/api/budget-year': EMPTY_BUDGET_YEAR,
+      '/api/funds': [],
+      '/api/fund-entries': [],
+      '/api/guardrails': null,
+      '/api/forecast': null,
+    })
+
+    render(<App />)
+
+    const header = screen.getByRole('banner')
+    expect(within(header).getByText('Investable')).toBeInTheDocument()
+    expect(await within(header).findByText('$1,250,000.00')).toBeInTheDocument()
+  })
+
   it('refreshes the readout after saving balances on the ledger view', async () => {
     const routes: Record<string, unknown> = {
       '/api/health': { status: 'ok', version: '1.2.3' },
       '/api/accounts': ACCOUNTS,
       '/api/ledger': LEDGER_PAGE,
       '/api/quick-links': [],
-      '/api/net-worth': { current: 1_744_000, yoy: 0.017, series: [] },
+      '/api/net-worth': {
+        current: 1_744_000,
+        investable: 1_250_000,
+        yoy: 0.017,
+        series: [],
+      },
       '/api/budget-month': EMPTY_BUDGET_MONTH,
       '/api/budget-year': EMPTY_BUDGET_YEAR,
       '/api/funds': [],
@@ -222,10 +251,17 @@ describe('Header net worth', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Ledger entries' }))
     await screen.findByRole('button', { name: 'Save balance' })
 
-    // The server's net worth moves once the new entry lands.
-    routes['/api/net-worth'] = { current: 1_754_000, yoy: 0.023, series: [] }
+    // The server's totals move once the new entry lands.
+    routes['/api/net-worth'] = {
+      current: 1_754_000,
+      investable: 1_260_000,
+      yoy: 0.023,
+      series: [],
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Save balance' }))
 
     expect(await screen.findByText('$1,754,000.00')).toBeInTheDocument()
+    const header = screen.getByRole('banner')
+    expect(await within(header).findByText('$1,260,000.00')).toBeInTheDocument()
   })
 })

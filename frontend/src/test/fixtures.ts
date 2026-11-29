@@ -68,9 +68,11 @@ export const UNCLASSIFIED_ACCOUNTS = ACCOUNTS.map((account) => ({
 }))
 
 // Exactly as GET /api/net-worth returns it: last-12-months series (oldest
-// first), current = newest month, yoy vs. the same month a year earlier.
+// first), current = newest month, investable = that month's total across
+// the investable accounts, yoy vs. the same month a year earlier.
 export const NET_WORTH = {
   current: 1_744_000,
+  investable: 1_500_000,
   yoy: 0.057,
   series: [
     { month: '2025-07', net_worth: 1_480_000 },
