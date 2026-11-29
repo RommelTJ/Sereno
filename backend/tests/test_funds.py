@@ -636,6 +636,79 @@ class TestUpdateFund:
         response = client.put("/api/funds/999", json={"monthly_plan": 100})
         assert response.status_code == 404
 
+    def test_revises_the_target_in_place(self, client):
+        fund_id = insert_fund("Emergency fund", target_amount=30000, monthly_plan=500)
+        insert_fund_entry(fund_id, first_of_month(), 10000)
+        response = client.put(f"/api/funds/{fund_id}", json={"target_amount": 40000})
+        assert response.status_code == 200
+        fund = response.json()
+        assert fund["target_amount"] == 40000
+        assert fund["note"] == "$500 / mo · ~5.0 yrs to target"
+        (listed,) = client.get("/api/funds").json()
+        assert listed["target_amount"] == 40000
+
+    def test_raising_the_target_reopens_a_fully_funded_fund(self, client):
+        # A fund that reached its target is no longer done once the finish
+        # line moves: the note counts the new remainder.
+        fund_id = insert_fund("Bike fund", target_amount=10000)
+        insert_fund_entry(fund_id, first_of_month(), 10000)
+        response = client.put(f"/api/funds/{fund_id}", json={"target_amount": 15000})
+        assert response.status_code == 200
+        fund = response.json()
+        assert fund["balance"] == 10000
+        assert fund["note"] == "$5,000 to target · add a monthly plan"
+
+    def test_lowering_the_target_below_the_balance_reads_fully_funded(self, client):
+        # The balance past the new target stays parked — a lower target
+        # releases nothing, it only moves the finish line behind the fund.
+        fund_id = insert_fund("Emergency fund", target_amount=30000, monthly_plan=500)
+        insert_fund_entry(fund_id, first_of_month(), 10000)
+        response = client.put(f"/api/funds/{fund_id}", json={"target_amount": 8000})
+        assert response.status_code == 200
+        fund = response.json()
+        assert fund["target_amount"] == 8000
+        assert fund["balance"] == 10000
+        assert fund["note"] == "✓ fully funded — ready to spend"
+        (listed,) = client.get("/api/funds").json()
+        assert listed["balance"] == 10000
+        assert fetch_fund_entries_with_source(fund_id) == [
+            (first_of_month(), 10000, 0, None),
+        ]
+
+    def test_a_null_target_makes_the_fund_open_ended(self, client):
+        # An explicit null clears the target, the way a blank target
+        # creates an open-ended fund; only omitting the field keeps it.
+        fund_id = insert_fund("Emergency fund", target_amount=30000, monthly_plan=500)
+        insert_fund_entry(fund_id, first_of_month(), 10000)
+        response = client.put(f"/api/funds/{fund_id}", json={"target_amount": None})
+        assert response.status_code == 200
+        fund = response.json()
+        assert fund["target_amount"] is None
+        assert fund["note"] == "$500 / mo · open-ended"
+
+    def test_a_target_with_cents_round_trips(self, client):
+        fund_id = insert_fund("Emergency fund", target_amount=30000)
+        response = client.put(f"/api/funds/{fund_id}", json={"target_amount": 1234.56})
+        assert response.status_code == 200
+        assert response.json()["target_amount"] == 1234.56
+        (listed,) = client.get("/api/funds").json()
+        assert listed["target_amount"] == 1234.56
+
+    @pytest.mark.parametrize("target", [0, -5])
+    def test_rejects_a_non_positive_target(self, client, target):
+        fund_id = insert_fund("Emergency fund", target_amount=30000)
+        response = client.put(f"/api/funds/{fund_id}", json={"target_amount": target})
+        assert response.status_code == 422
+
+    def test_a_plan_only_update_leaves_the_target_untouched(self, client):
+        # An absent target_amount means "leave it", not "open-ended" — the
+        # null that clears a target has to be sent.
+        fund_id = insert_fund("Emergency fund", target_amount=30000, monthly_plan=500)
+        insert_fund_entry(fund_id, first_of_month(), 10000)
+        response = client.put(f"/api/funds/{fund_id}", json={"monthly_plan": 250})
+        assert response.status_code == 200
+        assert response.json()["target_amount"] == 30000
+
 
 class TestTopUpFund:
     def test_appends_a_top_up_entry_dated_today(self, client):
