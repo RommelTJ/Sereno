@@ -4,6 +4,20 @@ Newest first. Each entry says what changed and why it was worth
 changing; the version it names is the one in the README header and
 in `GET /api/health`.
 
+v3.27.0 — The header shows the investable portfolio beside net worth.
+Net worth counts the house, so it never said how much money there is to
+spend; the investable total answers that, and now it is on every
+screen. From 768px up the header carries two stats side by side —
+Investable, then a thin divider and a slightly muted Net worth — both
+to the cent; a narrower screen keeps Net worth alone, exactly as it
+looked, so the sticky header never grows a second row on a phone.
+`GET /api/net-worth` gains `investable`, read from the same latest
+`v_net_worth` row as `current` (`null` with no balances) and the same
+figure Guardrails divides by, so the two always agree; it rides the
+existing net-worth refresh, so a saved balance moves both stats. The
+decorative "S" badge is gone from the header at every width. No schema
+or migration changes (issue #196).
+
 v3.26.0 — Every data table is zebra-striped: the Ledger's monthly
 balance entries and the Budget report's Plan vs. actual and Funds flow
 tables give every other body row a faint background, one shared theme
