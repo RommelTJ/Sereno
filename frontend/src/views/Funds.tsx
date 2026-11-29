@@ -71,6 +71,7 @@ function FundRow({
   const [saving, setSaving] = useState(false)
   const [name, setName] = useState('')
   const [emoji, setEmoji] = useState('')
+  const [target, setTarget] = useState('')
   const [monthly, setMonthly] = useState('')
   const [amount, setAmount] = useState('')
   const [source, setSource] = useState<TopUpSource>('top_up')
@@ -80,6 +81,7 @@ function FundRow({
   const startEditing = () => {
     setName(fund.name)
     setEmoji(fund.emoji ?? '')
+    setTarget(fund.target_amount === null ? '' : String(fund.target_amount))
     setMonthly(fund.monthly_plan === null ? '' : String(fund.monthly_plan))
     setForm('plan')
   }
@@ -103,7 +105,7 @@ function FundRow({
     if (!name.trim()) return
     setSaving(true)
     try {
-      await onSavePlan(fund.id, fundEdit(name, emoji, monthly))
+      await onSavePlan(fund.id, fundEdit(name, emoji, target, monthly))
       setForm(null)
     } finally {
       setSaving(false)
@@ -202,6 +204,16 @@ function FundRow({
               onChange={setEmoji}
             />
           </div>
+          <label htmlFor={`fund-target-${fund.id}`} className="block">
+            <FieldLabel text="Target $" />
+            <input
+              id={`fund-target-${fund.id}`}
+              className="num mt-1 w-[150px] rounded-input border border-input-border bg-card px-3 py-2 text-sm"
+              placeholder="blank = open-ended"
+              value={target}
+              onChange={(event) => setTarget(event.target.value)}
+            />
+          </label>
           <label htmlFor={`fund-plan-${fund.id}`} className="block">
             <FieldLabel text="$ / month" />
             <input

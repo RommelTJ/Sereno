@@ -109,17 +109,21 @@ export function newFund(
 }
 
 // The row edit's raw fields → what to PUT. A blank (or 0) plan becomes
-// null, pausing the fund's monthly funding without archiving it, and a
-// blank emoji becomes null, clearing it. The form seeds every field from
-// the fund, so an untouched one round-trips its current value.
+// null, pausing the fund's monthly funding without archiving it, a blank
+// emoji becomes null, clearing it, and a blank (or 0) target becomes
+// null, making the fund open-ended — what a blank target means on the
+// new-fund form. The form seeds every field from the fund, so an
+// untouched one round-trips its current value.
 export function fundEdit(
   name: string,
   emoji: string,
+  rawTarget: string,
   rawMonthly: string,
 ): FundUpdate {
   return {
     name: name.trim(),
     emoji: emoji || null,
+    target_amount: parseAmount(rawTarget) || null,
     monthly_plan: parseAmount(rawMonthly) || null,
   }
 }
