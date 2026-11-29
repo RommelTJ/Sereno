@@ -352,6 +352,7 @@ describe('editing a fund plan', () => {
     expect(putBody(fetchMock, '/api/funds/1')).toEqual({
       name: 'Emergency fund',
       emoji: '🚨',
+      target_amount: 30000,
       monthly_plan: 1000,
     })
     expect(
@@ -386,6 +387,7 @@ describe('editing a fund plan', () => {
     expect(putBody(fetchMock, '/api/funds/3')).toEqual({
       name: 'Travel fund',
       emoji: null,
+      target_amount: null,
       monthly_plan: null,
     })
   })
@@ -455,6 +457,7 @@ describe('editing a fund name and emoji', () => {
     expect(putBody(fetchMock, '/api/funds/3')).toEqual({
       name: 'Japan fund',
       emoji: '✈️',
+      target_amount: null,
       monthly_plan: 300,
     })
   })
@@ -480,9 +483,143 @@ describe('editing a fund name and emoji', () => {
       expect(putBody(fetchMock, '/api/funds/1')).toEqual({
         name: 'Emergency fund',
         emoji: null,
+        target_amount: 30000,
         monthly_plan: 500,
       }),
     )
+  })
+})
+
+describe('editing a fund target', () => {
+  it('reveals the Target $ input prefilled with the current target', async () => {
+    renderFunds()
+
+    const rows = await screen.findAllByTestId('fund-row')
+    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Edit' }))
+
+    expect(within(rows[0]).getByLabelText('Target $')).toHaveValue('30000')
+  })
+
+  it('prefills a blank input for an open-ended fund', async () => {
+    renderFunds()
+
+    const rows = await screen.findAllByTestId('fund-row')
+    fireEvent.click(within(rows[2]).getByRole('button', { name: 'Edit' }))
+
+    expect(within(rows[2]).getByLabelText('Target $')).toHaveValue('')
+  })
+
+  it('raises the target on a fully funded fund and refetches the list', async () => {
+    const raised = {
+      ...FUNDS[1],
+      target_amount: 15_000,
+      note: '$5,000 left · 2026-07',
+    }
+    const routes: Record<string, unknown> = {
+      ...ROUTES,
+      'PUT /api/funds/2': raised,
+    }
+    const fetchMock = stubApi(routes)
+    renderFunds()
+    const rows = await screen.findAllByTestId('fund-row')
+    fireEvent.click(within(rows[1]).getByRole('button', { name: 'Edit' }))
+    fireEvent.change(within(rows[1]).getByLabelText('Target $'), {
+      target: { value: '15,000' },
+    })
+    routes['/api/funds'] = [FUNDS[0], raised, FUNDS[2]]
+
+    fireEvent.click(within(rows[1]).getByRole('button', { name: 'Save' }))
+
+    const note = await within(rows[1]).findByText('$5,000 left · 2026-07')
+    expect(note).toHaveClass('text-muted-2')
+    expect(
+      within(rows[1]).getByText('$10,000.00 / $15,000.00'),
+    ).toBeInTheDocument()
+    const bar = within(rows[1]).getByTestId('fund-bar')
+    expect(bar).toHaveClass('bg-sidebar')
+    expect(bar.style.width).toBe(`${(10_000 / 15_000) * 100}%`)
+    expect(putBody(fetchMock, '/api/funds/2')).toEqual({
+      name: 'Bike fund',
+      emoji: '🚲',
+      target_amount: 15000,
+      monthly_plan: null,
+    })
+    expect(
+      within(rows[1]).queryByLabelText('Target $'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('lowers the target below the balance and shows the fund fully funded', async () => {
+    const lowered = {
+      ...FUNDS[0],
+      target_amount: 8_000,
+      note: '✓ fully funded — ready to spend',
+    }
+    const routes: Record<string, unknown> = {
+      ...ROUTES,
+      'PUT /api/funds/1': lowered,
+    }
+    const fetchMock = stubApi(routes)
+    renderFunds()
+    const rows = await screen.findAllByTestId('fund-row')
+    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Edit' }))
+    fireEvent.change(within(rows[0]).getByLabelText('Target $'), {
+      target: { value: '8,000' },
+    })
+    routes['/api/funds'] = [lowered, ...FUNDS.slice(1)]
+
+    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Save' }))
+
+    const note = await within(rows[0]).findByText(
+      '✓ fully funded — ready to spend',
+    )
+    expect(note).toHaveClass('text-accent')
+    expect(
+      within(rows[0]).getByText('$10,000.00 / $8,000.00'),
+    ).toBeInTheDocument()
+    const bar = within(rows[0]).getByTestId('fund-bar')
+    expect(bar).toHaveClass('bg-accent')
+    expect(bar.style.width).toBe('100%')
+    expect(putBody(fetchMock, '/api/funds/1')).toEqual({
+      name: 'Emergency fund',
+      emoji: '🚨',
+      target_amount: 8000,
+      monthly_plan: 500,
+    })
+  })
+
+  it('saves a blank target as open-ended', async () => {
+    const openEnded = {
+      ...FUNDS[0],
+      target_amount: null,
+      note: '$500 / mo · open-ended',
+    }
+    const routes: Record<string, unknown> = {
+      ...ROUTES,
+      'PUT /api/funds/1': openEnded,
+    }
+    const fetchMock = stubApi(routes)
+    renderFunds()
+    const rows = await screen.findAllByTestId('fund-row')
+    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Edit' }))
+    fireEvent.change(within(rows[0]).getByLabelText('Target $'), {
+      target: { value: '' },
+    })
+    routes['/api/funds'] = [openEnded, ...FUNDS.slice(1)]
+
+    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Save' }))
+
+    expect(
+      await within(rows[0]).findByText('$500 / mo · open-ended'),
+    ).toBeInTheDocument()
+    expect(within(rows[0]).getByText('$10,000.00')).toBeInTheDocument()
+    expect(within(rows[0]).queryByTestId('fund-bar')).not.toBeInTheDocument()
+    expect(putBody(fetchMock, '/api/funds/1')).toEqual({
+      name: 'Emergency fund',
+      emoji: '🚨',
+      target_amount: null,
+      monthly_plan: 500,
+    })
   })
 })
 
