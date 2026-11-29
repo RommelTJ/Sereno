@@ -709,6 +709,72 @@ class TestUpdateFund:
         assert response.status_code == 200
         assert response.json()["target_amount"] == 30000
 
+    def test_a_raised_target_funds_forward_not_back(self, client):
+        # The catch-up reads the target each time it runs, so a raised one
+        # would make every month the fund sat at the old target look owed.
+        # Those months stay forgiven: the revision restates the balance
+        # today, and the plan resumes from the next 1st.
+        fund_id = insert_fund("Emergency fund", target_amount=10000, monthly_plan=500)
+        insert_fund_entry(fund_id, first_of_month(3), 10000)
+        client.get("/api/funds")
+        response = client.put(f"/api/funds/{fund_id}", json={"target_amount": 15000})
+        assert response.status_code == 200
+        fund = response.json()
+        assert fund["balance"] == 10000
+        assert fund["note"] == "$500 / mo · ~10 mo to target"
+        (listed,) = client.get("/api/funds").json()
+        assert listed["balance"] == 10000
+        assert fetch_fund_entries_with_source(fund_id) == [
+            (first_of_month(3), 10000, 0, None),
+            (date.today().isoformat(), 10000, 0, None),
+        ]
+        # The restatement moves nothing, so the fund log never shows it.
+        assert client.get("/api/fund-entries", params={"fund_id": fund_id}).json() == []
+
+    def test_a_cleared_target_funds_forward_not_back(self, client):
+        # Open-ended has no finish line at all — the same leak, uncapped.
+        fund_id = insert_fund("Emergency fund", target_amount=10000, monthly_plan=500)
+        insert_fund_entry(fund_id, first_of_month(3), 10000)
+        client.get("/api/funds")
+        response = client.put(f"/api/funds/{fund_id}", json={"target_amount": None})
+        assert response.status_code == 200
+        assert response.json()["note"] == "$500 / mo · open-ended"
+        (listed,) = client.get("/api/funds").json()
+        assert listed["balance"] == 10000
+
+    def test_a_raised_target_first_settles_the_months_due_under_the_old_one(self, client):
+        # No read has applied this month's contribution yet. It is owed
+        # under the target in force on the 1st — capped at the old finish
+        # line — and must land before the restatement becomes the anchor
+        # and stands for the month.
+        fund_id = insert_fund("Emergency fund", target_amount=10000, monthly_plan=500)
+        insert_fund_entry(fund_id, first_of_month(1), 9800)
+        response = client.put(f"/api/funds/{fund_id}", json={"target_amount": 15000})
+        assert response.status_code == 200
+        assert response.json()["balance"] == 10000
+        assert fetch_fund_entries_with_source(fund_id) == [
+            (first_of_month(1), 9800, 0, None),
+            (first_of_month(0), 10000, 200, "monthly_plan"),
+            (date.today().isoformat(), 10000, 0, None),
+        ]
+
+    @pytest.mark.parametrize("target", [10000, 8000])
+    def test_a_target_that_does_not_move_away_appends_nothing(self, client, target):
+        # The funds screen sends the target with every save, so an
+        # untouched one must leave the history alone — and a lower one has
+        # no forgiven months to protect.
+        fund_id = insert_fund("Emergency fund", target_amount=10000, monthly_plan=500)
+        insert_fund_entry(fund_id, first_of_month(3), 10000)
+        client.get("/api/funds")
+        response = client.put(
+            f"/api/funds/{fund_id}", json={"name": "Rainy day fund", "target_amount": target}
+        )
+        assert response.status_code == 200
+        client.get("/api/funds")
+        assert fetch_fund_entries_with_source(fund_id) == [
+            (first_of_month(3), 10000, 0, None),
+        ]
+
 
 class TestTopUpFund:
     def test_appends_a_top_up_entry_dated_today(self, client):
