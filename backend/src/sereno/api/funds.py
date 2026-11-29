@@ -76,10 +76,12 @@ class FundUpdate(BaseModel):
     so a plan-only edit leaves the name and emoji alone and a rename leaves
     the plan funding. An explicit null emoji clears it. A 0 or blank plan is
     stored as NULL — pausing and clearing are the same state, and "$0 / mo"
-    never renders anywhere."""
+    never renders anywhere. A target is positive, as on create; an explicit
+    null target makes the fund open-ended."""
 
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = None
     emoji: str | None = None
+    target_amount: PositiveFloat | None = None
     monthly_plan: NonNegativeFloat | None = None
 
 
@@ -336,15 +338,20 @@ def update_fund(fund_id: int, update: FundUpdate, db: Db) -> Fund:
     a category rename, so its identity fields are mutable and the
     append-only entry history is untouched. Only the fields the body
     carries are written: a plan-only edit keeps the name and emoji, and a
-    rename keeps the fund funding. A NULL plan pauses funding without
-    archiving: the balance stays parked and the fund drops out of the
-    monthly catch-up."""
+    rename keeps the fund funding. A revised target moves the finish line
+    under the balance already parked — lowering it releases nothing — and
+    a NULL target makes the fund open-ended. A NULL plan pauses funding
+    without archiving: the balance stays parked and the fund drops out of
+    the monthly catch-up."""
     if db.execute("SELECT 1 FROM fund WHERE id = ?", (fund_id,)).fetchone() is None:
         raise HTTPException(status_code=404, detail="fund not found")
     # exclude_unset, not exclude_none: an omitted emoji keeps the stored
     # one, while an explicit null clears it — and an omitted plan cannot
-    # coalesce an active fund's funding into a pause.
+    # coalesce an active fund's funding into a pause, nor an omitted
+    # target turn the fund open-ended.
     fields = update.model_dump(exclude_unset=True)
+    if "target_amount" in fields:
+        fields["target_amount"] = to_cents(fields["target_amount"])
     if "monthly_plan" in fields:
         fields["monthly_plan"] = to_cents(fields["monthly_plan"] or None)
     if fields:
