@@ -72,6 +72,28 @@ describe('fundLogRow', () => {
     expect(fundLogRow(archived).description).toBe('Archived')
   })
 
+  it("reads an archive's release as archived", () => {
+    // Since v3.28.1 the zeroing entry is a 'top_up' release, so it moves
+    // the headline; the NULL-source form above is the older history.
+    const archived = entry({
+      fund: { id: 3, name: '1st Year Fund', emoji: '🛟', archived: true },
+      source: 'top_up',
+      delta: -10,
+      balance: 0,
+    })
+    expect(fundLogRow(archived).description).toBe('Archived')
+  })
+
+  it("keeps an archived fund's earlier top-ups as top-ups", () => {
+    const earlier = entry({
+      fund: { id: 3, name: '1st Year Fund', emoji: '🛟', archived: true },
+      source: 'top_up',
+      delta: 71.01,
+      balance: 71.01,
+    })
+    expect(fundLogRow(earlier).description).toBe('Top-up')
+  })
+
   it('signs the amount', () => {
     expect(fundLogRow(entry()).amount).toBe('−$32.20')
     expect(fundLogRow(entry({ source: 'top_up', delta: 300 })).amount).toBe(
