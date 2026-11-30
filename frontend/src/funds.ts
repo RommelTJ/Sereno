@@ -162,9 +162,11 @@ const SOURCE_DESCRIPTIONS: Record<string, string> = {
 
 // What a fund entry reads as in the log. A linked 'spend' entry takes its
 // row's label, marked when it corrects an earlier draw; an unlinked one —
-// never backfilled, or its row since deleted — reads by direction. A
-// hand-entered (NULL-source) entry is a correction, except the zeroing
-// entry an archive writes.
+// never backfilled, or its row since deleted — reads by direction. The
+// entry that emptied an archived fund is its archive: a 'top_up' release
+// of the whole balance, or the NULL-source zeroing row archives wrote
+// before they released. Any other hand-entered (NULL-source) entry is a
+// correction.
 function fundLogDescription(entry: FundLogEntry): string {
   if (entry.link) {
     const { label, kind } = entry.link
@@ -175,11 +177,14 @@ function fundLogDescription(entry: FundLogEntry): string {
   if (entry.source === 'spend') {
     return entry.delta < 0 ? 'Withdrawn' : 'Returned'
   }
-  if (entry.source === null) {
-    return entry.fund.archived && entry.balance === 0
-      ? 'Archived'
-      : 'Correction'
+  if (
+    entry.fund.archived &&
+    entry.balance === 0 &&
+    (entry.source === null || entry.source === 'top_up')
+  ) {
+    return 'Archived'
   }
+  if (entry.source === null) return 'Correction'
   return SOURCE_DESCRIPTIONS[entry.source] ?? entry.source
 }
 

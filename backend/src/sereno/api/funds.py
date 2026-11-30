@@ -456,14 +456,21 @@ def archive_fund(fund_id: int, db: Db) -> Fund:
     (GET /api/funds filters on active), while past expense lines keep their
     fund_id. A final zeroing entry — skipped when the balance is already
     zero, so archiving twice appends nothing — releases the parked balance
-    back to spendable without breaking the append-only history."""
+    back to spendable without breaking the append-only history. It is a
+    release like any other: a 'top_up' whose contribution is the whole
+    balance, negated, so the archive month's safe-to-spend rises by what
+    was still parked, exactly as a manual release followed by an archive
+    would leave it. The whole balance comes back whatever funded it — a
+    hand-entered balance that never trimmed the headline is restated to
+    zero first when it should not be credited."""
     row = db.execute(_FUND_QUERY + " WHERE id = ?", (fund_id,)).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="fund not found")
     if row["balance"] != 0:
         db.execute(
-            "INSERT INTO fund_entry (fund_id, as_of_date, balance) VALUES (?, ?, 0)",
-            (fund_id, date.today().isoformat()),
+            "INSERT INTO fund_entry (fund_id, as_of_date, balance, contribution, source)"
+            " VALUES (?, ?, 0, ?, 'top_up')",
+            (fund_id, date.today().isoformat(), -row["balance"]),
         )
     db.execute("UPDATE fund SET active = 0 WHERE id = ?", (fund_id,))
     db.commit()

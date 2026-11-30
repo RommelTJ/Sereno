@@ -1024,13 +1024,16 @@ class TestArchiveFund:
         assert fund["id"] == fund_id
         assert fund["balance"] == 0
 
-    def test_appends_a_zeroing_entry_at_archive_time(self, client):
+    def test_the_zeroing_entry_releases_the_balance(self, client):
+        # The zeroing entry is a release — a 'top_up' with the whole
+        # balance as its negative contribution — so the headline, the
+        # activity feed and the funds flow all see the money come back.
         fund_id = insert_fund("Emergency fund", target_amount=30000)
         insert_fund_entry(fund_id, "2026-06-01", 10000)
         client.post(f"/api/funds/{fund_id}/archive")
-        assert fetch_fund_entries(fund_id) == [
-            ("2026-06-01", 10000, 0),
-            (date.today().isoformat(), 0, 0),
+        assert fetch_fund_entries_with_source(fund_id) == [
+            ("2026-06-01", 10000, 0, None),
+            (date.today().isoformat(), 0, -10000, "top_up"),
         ]
 
     def test_a_zero_balance_fund_gets_no_zeroing_entry(self, client):
@@ -1047,7 +1050,7 @@ class TestArchiveFund:
         assert response.status_code == 200
         assert fetch_fund_entries(fund_id) == [
             ("2026-06-01", 10000, 0),
-            (date.today().isoformat(), 0, 0),
+            (date.today().isoformat(), 0, -10000),
         ]
 
     def test_an_unknown_fund_is_a_404(self, client):

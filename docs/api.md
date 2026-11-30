@@ -412,12 +412,17 @@ The funds slice:
   funds list, the dashboard parked total, and the safe-to-spend
   "Funded from" options, and appends a final zeroing `fund_entry`
   (balance 0, dated at archive time; skipped when the balance is
-  already zero, so archiving twice appends nothing) — funds are
-  virtual earmarks over real cash, so no dollars move: the parked
-  balance simply reads as spendable again, and any query summing
-  `fund_entry` stays honest without joining on `fund.active`. No hard
-  delete — past expense lines keep their `fund_id` and the
-  contribution history survives.
+  already zero, so archiving twice appends nothing). The zeroing entry
+  is a release like any other — `source` `'top_up'`, `contribution`
+  the whole balance negated — so the archive month's
+  `fund_contributions` falls and its `safe_to_spend` rises by what was
+  still parked, the entry joins the activity feed and the budget-year
+  transfers line, and any query summing `fund_entry` stays honest
+  without joining on `fund.active`. The whole balance comes back
+  whatever funded it: to retire a hand-entered balance that never
+  trimmed safe-to-spend without crediting the headline, restate it to
+  0 via `POST /api/fund-entries` first. No hard delete — past expense
+  lines keep their `fund_id` and the contribution history survives.
 
 The config slice (the one input source for the Plan engines):
 

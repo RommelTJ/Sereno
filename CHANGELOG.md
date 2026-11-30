@@ -4,6 +4,24 @@ Newest first. Each entry says what changed and why it was worth
 changing; the version it names is the one in the README header and
 in `GET /api/health`.
 
+v3.28.1 — Archiving a fund returns its leftover balance to
+safe-to-spend. The docs promised that an archived fund's balance "reads
+as spendable again", but the zeroing entry an archive wrote carried no
+source and no contribution, and the headline only counts
+`monthly_plan` and `top_up` entries — so a goal archived with $10 left
+dropped the $10 out of the fund and out of every total, the month-end
+leftover included. The zeroing entry is now a release like any other: a
+`top_up` whose contribution is the whole balance, negated. The archive
+month's `fund_contributions` falls and its `safe_to_spend` rises by
+what was still parked, and the release shows in the activity feed and
+the budget report's funds flow. The fund log still reads the entry as
+"Archived", and now says the same of a full release made by hand just
+before archiving. The whole balance comes back whatever funded it, so a
+hand-entered balance that never trimmed safe-to-spend should be
+corrected to $0 before archiving if it should not be credited. Archives
+made before this version are untouched. No schema or migration changes
+(issue #201).
+
 v3.28.0 — A fund or goal's target can be edited after it is created.
 Targets change over time, but a target could only be set at creation:
 the Edit form offered name, emoji and $ / month, and

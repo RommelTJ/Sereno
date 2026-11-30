@@ -300,8 +300,11 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   it accent green — Cancel closes without a request — and an
   Archive button that retires the fund via `POST /api/funds/{id}/archive`
   and refetches the list — a finished goal disappears from the card, the
-  total parked, and the safe-to-spend "Funded from" options, and its
-  balance reads as spendable again. Completed funds turn accent green; open-ended funds (no target)
+  total parked, and the safe-to-spend "Funded from" options, and
+  whatever it still held is released: the month's safe-to-spend rises
+  by the leftover balance, as after a manual release (use Correct
+  balance to zero a hand-entered balance first when it should not
+  come back). Completed funds turn accent green; open-ended funds (no target)
   show just their balance, with no bar. Submitting the form posts the
   dimension row to `POST /api/funds`, appends any initial saved amount via
   `POST /api/fund-entries`, and refetches the list.
@@ -316,7 +319,9 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   later correction of that draw; an unlinked spend reads "Withdrawn", or
   "Returned" when it raised the fund (a deleted row's reversal); and
   the other sources read "Monthly contribution", "Top-up", "Rollover",
-  and "Correction" — except an archive's zeroing entry, "Archived". An
+  and "Correction" — except the entry that emptied an archived fund,
+  "Archived": the release an archive writes, or a full release made by
+  hand just before one. An
   empty month says "No fund activity in September 2026." Clicking a
   fund card — or its name, a pressed-state button — selects it and
   filters the log (`&fund_id=`, which brings the monthly contributions
