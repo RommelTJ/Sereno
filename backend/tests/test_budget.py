@@ -2242,6 +2242,27 @@ class TestGetBudgetMonth:
         assert body["fund_contributions"] == -500
         assert body["safe_to_spend"] == 500
 
+    def test_archiving_a_fund_releases_its_balance_to_the_headline(self, client):
+        # Issue #201's reproduction: a goal topped up by $100 and drawn
+        # down by $90 is archived with $10 still parked. The leftover
+        # comes back exactly like a manual release — otherwise it sits in
+        # no fund and in no headline.
+        fund_id = insert_fund("Bike light")
+        today = date.today().isoformat()
+        payload = {"txn_date": today, "source": "paycheck", "amount": 5000}
+        assert client.post("/api/income", json=payload).status_code == 201
+        top_up = client.post(f"/api/funds/{fund_id}/top-up", json={"amount": 100})
+        assert top_up.status_code == 201
+        expense = client.post(
+            "/api/expenses",
+            json={"txn_date": today, "amount": 90, "funded_from": "fund", "fund_id": fund_id},
+        )
+        assert expense.status_code == 201
+        assert client.post(f"/api/funds/{fund_id}/archive").status_code == 200
+        body = client.get("/api/budget-month").json()
+        assert body["fund_contributions"] == 90
+        assert body["safe_to_spend"] == 4910
+
     def test_rollover_entries_leave_the_headline_alone(self, client):
         # A rollover assigns last month's leftover, so the current month is
         # never charged for money the old month already earned: the entry
