@@ -1162,6 +1162,65 @@ describe('Leftover line', () => {
   })
 })
 
+describe('Free after envelopes line', () => {
+  // Figures the fixture's own envelopes would not add up to ($149.00
+  // reserved), so the line can only be reading the API's two fields.
+  const FREE = {
+    ...BUDGET_MONTH,
+    envelopes_reserved: 300,
+    free_after_envelopes: 1_700,
+  }
+  const LINE = '$1,700.00 free after envelopes · $300.00 still reserved'
+
+  it('shows what is free and what is still reserved in the hero', async () => {
+    stubApi({ '/api/budget-month': FREE, '/api/funds': FUNDS })
+    renderSafeToSpend()
+
+    const hero = await screen.findByTestId('sts-hero')
+    const line = await within(hero).findByTestId('free-after-envelopes')
+    expect(line).toHaveTextContent(LINE)
+  })
+
+  it('keeps the sign when the plans outrun safe-to-spend', async () => {
+    stubApi({
+      '/api/budget-month': {
+        ...BUDGET_MONTH,
+        envelopes_reserved: 500,
+        free_after_envelopes: -200,
+      },
+      '/api/funds': FUNDS,
+    })
+    renderSafeToSpend()
+
+    expect(
+      await screen.findByText(
+        '-$200.00 free after envelopes · $500.00 still reserved',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('hides while paged', async () => {
+    // May carries the fields too, so the line's absence there is the
+    // rule at work — a past month has nothing left to reserve.
+    stubApi({
+      '/api/budget-month': FREE,
+      '/api/budget-month?month=2026-05': {
+        ...MAY_BUDGET_MONTH,
+        envelopes_reserved: 300,
+        free_after_envelopes: 700,
+      },
+      '/api/funds': FUNDS,
+    })
+    renderSafeToSpend()
+    await screen.findByText(LINE)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous month' }))
+
+    await screen.findByText('May envelopes')
+    expect(screen.queryByTestId('free-after-envelopes')).not.toBeInTheDocument()
+  })
+})
+
 describe('Activity feed', () => {
   it('renders every item of the month in its own column', async () => {
     renderSafeToSpend()
