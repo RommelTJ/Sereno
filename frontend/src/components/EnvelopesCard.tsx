@@ -57,11 +57,13 @@ function EnvelopesCard({
 }) {
   // The rows list the envelope changed most recently first (see
   // byRecentlyModified); the subtotals don't care about order.
-  // Envelope-only subtotals: projected is the fixed sum of the plans, so
-  // an overspent envelope still counts at its planned amount.
+  // Envelope-only subtotals: projected counts each envelope at the larger
+  // of its plan or its spend, so an overspent one projects at what it
+  // actually took — and spent so far plus the hero's "still reserved" is
+  // the projection.
   const spent = envelopes.reduce((sum, envelope) => sum + envelope.spent, 0)
   const projected = envelopes.reduce(
-    (sum, envelope) => sum + envelope.planned,
+    (sum, envelope) => sum + Math.max(envelope.planned, envelope.spent),
     0,
   )
   return (
