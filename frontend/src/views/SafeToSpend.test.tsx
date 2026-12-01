@@ -119,15 +119,16 @@ describe('Envelopes card', () => {
     expect(within(rows[3]).getByTestId('envelope-bar').style.width).toBe('0%')
   })
 
-  it('sums spent so far and projects every envelope at its plan', async () => {
+  it('sums spent so far and projects an overspent envelope at its spend', async () => {
     renderSafeToSpend()
 
     await screen.findAllByTestId('envelope-row')
     const subtotals = screen.getByTestId('envelope-subtotals')
     expect(within(subtotals).getByText('$997.00 spent so far')).toBeInTheDocument()
-    // Entertainment is $46 over, but the projection is the fixed sum of
-    // the plans — the overspent envelope still counts at its $500.
-    expect(within(subtotals).getByText('$1,100.00 projected')).toBeInTheDocument()
+    // Each envelope counts at the larger of its plan or its spend, so
+    // Entertainment, $46 over, projects at its $546 — and spent so far
+    // plus the $149.00 still reserved is the projection.
+    expect(within(subtotals).getByText('$1,146.00 projected')).toBeInTheDocument()
   })
 
   it('draws a single rule between the last envelope and the subtotals', async () => {
