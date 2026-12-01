@@ -1764,6 +1764,8 @@ class TestGetBudgetMonth:
             "rollover_assigned": 0,
             "total_spent": 0,
             "safe_to_spend": 0,
+            "envelopes_reserved": 0,
+            "free_after_envelopes": 0,
             "categories": [],
             "activity": [],
         }
@@ -1894,6 +1896,52 @@ class TestGetBudgetMonth:
         body = client.get("/api/budget-month", params={"month": "2026-06"}).json()
         assert body["total_spent"] == 100
         assert body["safe_to_spend"] == 5100
+
+    def test_each_envelope_reserves_only_its_unspent_plan(self, client):
+        # An overspent envelope reserves nothing further — its overspend is
+        # already in total_spent — and never offsets another envelope's
+        # room: netting Gas's $50 over against Groceries would free $1,750.
+        groceries_id = insert_category("Groceries")
+        gas_id = insert_category("Gas")
+        internet_id = insert_category("Internet")
+        insert_plan(groceries_id, "2026-01", 500)
+        insert_plan(gas_id, "2026-01", 100)
+        insert_plan(internet_id, "2026-01", 300)
+        self.fund_month(client, 2650)
+        self.spend(client, 200, category_id=groceries_id)
+        self.spend(client, 150, category_id=gas_id)
+        self.spend(client, 300, category_id=internet_id)
+        body = client.get("/api/budget-month", params={"month": "2026-06"}).json()
+        assert body["safe_to_spend"] == 2000
+        assert body["envelopes_reserved"] == 300
+        assert body["free_after_envelopes"] == 1700
+
+    def test_spending_outside_the_envelopes_reserves_nothing_less(self, client):
+        # Only an envelope's own discretionary spend uses up its plan: a
+        # fund-funded line and an uncategorized bill leave the room as is.
+        groceries_id = insert_category("Groceries")
+        insert_plan(groceries_id, "2026-01", 500)
+        bike_id = insert_fund("Bike fund")
+        insert_fund_entry(bike_id, "2026-06-01", 5000)
+        self.fund_month(client, 5200)
+        self.spend(client, 100, category_id=groceries_id)
+        self.spend(client, 1200, category_id=groceries_id, funded_from="fund", fund_id=bike_id)
+        self.spend(client, 118, is_fixed=True, note="Electric — PG&E")
+        body = client.get("/api/budget-month", params={"month": "2026-06"}).json()
+        assert body["safe_to_spend"] == 4982
+        assert body["envelopes_reserved"] == 400
+        assert body["free_after_envelopes"] == 4582
+
+    def test_free_after_envelopes_goes_negative_when_plans_outrun_the_month(self, client):
+        # No expense rows yet, so the plans are reserved whole — and a
+        # month funded short of them says so instead of flooring at zero.
+        groceries_id = insert_category("Groceries")
+        insert_plan(groceries_id, "2026-01", 500)
+        self.fund_month(client, 300)
+        body = client.get("/api/budget-month", params={"month": "2026-06"}).json()
+        assert body["safe_to_spend"] == 300
+        assert body["envelopes_reserved"] == 500
+        assert body["free_after_envelopes"] == -200
 
     def test_activity_merges_spending_and_funding_newest_first(self, client):
         groceries_id = insert_category("Groceries")

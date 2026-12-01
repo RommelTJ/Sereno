@@ -198,7 +198,13 @@ class BudgetMonth(BaseModel):
     """rollover_assigned sums the month's 'rollover' fund entries — last
     month's leftover being given a job. It never joins the safe-to-spend
     subtraction: the client computes the unassigned leftover as the
-    previous month's safe_to_spend minus this total."""
+    previous month's safe_to_spend minus this total.
+
+    envelopes_reserved is what the envelopes with room left are still
+    expected to take — each one's planned − spent, floored at zero, so an
+    overspent envelope reserves nothing and never offsets another's room.
+    free_after_envelopes is safe_to_spend minus that: what a one-off
+    purchase can use without eating into the month's remaining plans."""
 
     month: str
     baseline: float
@@ -206,6 +212,8 @@ class BudgetMonth(BaseModel):
     rollover_assigned: float
     total_spent: float
     safe_to_spend: float
+    envelopes_reserved: float
+    free_after_envelopes: float
     categories: list[Envelope]
     activity: list[ActivityItem]
 
@@ -775,6 +783,19 @@ def budget_month(db: Db, month: Month = None) -> BudgetMonth:
         (target,),
     ).fetchone()[0]
 
+    envelope_rows = db.execute(
+        "SELECT c.id, c.name, c.emoji,"
+        " COALESCE((SELECT p.planned FROM category_plan p"
+        "           WHERE p.category_id = c.id AND p.effective_month <= ?"
+        "           ORDER BY p.effective_month DESC, p.id DESC LIMIT 1), 0) AS planned,"
+        " COALESCE((SELECT SUM(e.amount) FROM expense_line e"
+        "           WHERE e.category_id = c.id AND e.budget_month = ?"
+        "           AND e.funded_from = 'discretionary'), 0) AS spent,"
+        " (SELECT m.seq FROM category_modification m"
+        "  WHERE m.category_id = c.id AND m.budget_month = ?) AS modified_seq"
+        " FROM category c WHERE c.active = 1 ORDER BY c.sort_order, c.id",
+        (target, target, target),
+    ).fetchall()
     envelopes = [
         Envelope(
             **(
@@ -783,20 +804,13 @@ def budget_month(db: Db, month: Month = None) -> BudgetMonth:
             ),
             remaining=to_dollars(row["planned"] - row["spent"]),
         )
-        for row in db.execute(
-            "SELECT c.id, c.name, c.emoji,"
-            " COALESCE((SELECT p.planned FROM category_plan p"
-            "           WHERE p.category_id = c.id AND p.effective_month <= ?"
-            "           ORDER BY p.effective_month DESC, p.id DESC LIMIT 1), 0) AS planned,"
-            " COALESCE((SELECT SUM(e.amount) FROM expense_line e"
-            "           WHERE e.category_id = c.id AND e.budget_month = ?"
-            "           AND e.funded_from = 'discretionary'), 0) AS spent,"
-            " (SELECT m.seq FROM category_modification m"
-            "  WHERE m.category_id = c.id AND m.budget_month = ?) AS modified_seq"
-            " FROM category c WHERE c.active = 1 ORDER BY c.sort_order, c.id",
-            (target, target, target),
-        )
+        for row in envelope_rows
     ]
+    # Each envelope counts at the larger of its plan or its spend: one
+    # with room left reserves the rest of its plan, and an overspent one
+    # reserves nothing — its overspend is already in total_spent, and it
+    # must not offset another envelope's unspent room.
+    envelopes_reserved = sum(max(row["planned"] - row["spent"], 0) for row in envelope_rows)
 
     # A fund-funded expense posts no category — the fund itself says what
     # the spend was for — so its name rides where the category's would
@@ -868,13 +882,16 @@ def budget_month(db: Db, month: Month = None) -> BudgetMonth:
 
     # Stored cents all the way down: the headline subtraction happens in
     # integers, and dollars appear only at the response boundary.
+    safe_to_spend = baseline - fund_contributions - total_spent
     return BudgetMonth(
         month=target,
         baseline=to_dollars(baseline),
         fund_contributions=to_dollars(fund_contributions),
         rollover_assigned=to_dollars(rollover_assigned),
         total_spent=to_dollars(total_spent),
-        safe_to_spend=to_dollars(baseline - fund_contributions - total_spent),
+        safe_to_spend=to_dollars(safe_to_spend),
+        envelopes_reserved=to_dollars(envelopes_reserved),
+        free_after_envelopes=to_dollars(safe_to_spend - envelopes_reserved),
         categories=envelopes,
         activity=[ActivityItem.model_validate(row) for row in merged],
     )

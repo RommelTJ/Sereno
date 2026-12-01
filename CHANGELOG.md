@@ -4,6 +4,31 @@ Newest first. Each entry says what changed and why it was worth
 changing; the version it names is the one in the README header and
 in `GET /api/health`.
 
+v3.29.0 — Safe-to-spend says what is still free once the envelopes
+take their plans. The headline answers "what has not been spent yet",
+which early in the month still includes money the envelopes are going
+to claim, so it could not answer the question a one-off purchase
+raises: can this happen this month, or should it wait?
+`GET /api/budget-month` gains two derived fields. `envelopes_reserved`
+is what the envelopes with room left are still expected to take — each
+one's `planned − spent`, floored at zero — and `free_after_envelopes`
+is `safe_to_spend` minus it. An overspent envelope reserves nothing
+further, since its overspend is already in `total_spent`, and never
+offsets another envelope's unspent room: with $300.00 of room in one
+envelope and another $50.00 over, $300.00 is reserved, not $250.00. On
+the current month the hero carries the pair under its formula pill —
+"$1,700.00 free after envelopes · $300.00 still reserved" — and the
+line is absent while paged, since a past month has nothing left to
+reserve. `safe_to_spend` itself is unchanged: still the ledger truth
+and the closing value the leftover line carries into the next month.
+The envelopes card's "projected" subtotal now counts each envelope at
+the larger of its plan or its spend instead of at its plan, so an
+overspent envelope no longer understates it and "spent so far" plus
+"still reserved" is the projection. The figure is conservative — it
+assumes every envelope with room left is spent in full and that the
+month's funding is complete. No schema or migration changes (issue
+#202).
+
 v3.28.1 — Archiving a fund returns its leftover balance to
 safe-to-spend. The docs promised that an archived fund's balance "reads
 as spendable again", but the zeroing entry an archive wrote carried no

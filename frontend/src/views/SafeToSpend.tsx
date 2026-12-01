@@ -26,14 +26,18 @@ import { useMediaQuery } from '../useMediaQuery.ts'
 // third column and the add-forms get it.
 const THREE_COLUMNS = '(min-width: 97.5rem)'
 
-// The leftover line rides under the formula pill on the current month's
-// hero only — it answers what to do with last month's remainder, a
-// question a past month's hero never asks.
+// Two lines ride under the formula pill on the current month's hero only.
+// The free line says what is left once every envelope takes the rest of
+// its plan — the number a one-off purchase is weighed against; a past
+// month has nothing left to reserve. The leftover line answers what to do
+// with last month's remainder, a question a past month's hero never asks.
 function Hero({
   safeToSpend,
+  free,
   leftover,
 }: {
   safeToSpend: number
+  free: { free: number; reserved: number } | null
   leftover: string | null
 }) {
   return (
@@ -50,6 +54,15 @@ function Hero({
       <p className="mt-2.5 inline-block rounded-pill border border-sidebar-active px-3.5 py-[5px] text-[11.5px] text-sidebar-muted">
         total cash − bills due − money in funds
       </p>
+      {free && (
+        <p
+          data-testid="free-after-envelopes"
+          className="num mt-3 text-[12.5px] font-medium text-sidebar-muted"
+        >
+          {formatUsd(free.free)} free after envelopes ·{' '}
+          {formatUsd(free.reserved)} still reserved
+        </p>
+      )}
       {leftover && (
         <p
           data-testid="leftover-line"
@@ -230,6 +243,14 @@ function SafeToSpend() {
           </div>
           <Hero
             safeToSpend={budget.safe_to_spend}
+            free={
+              homeMonth != null && budget.month === homeMonth
+                ? {
+                    free: budget.free_after_envelopes,
+                    reserved: budget.envelopes_reserved,
+                  }
+                : null
+            }
             leftover={
               homeMonth != null && budget.month === homeMonth && previous
                 ? leftoverLine(previous, budget.rollover_assigned)

@@ -119,15 +119,16 @@ describe('Envelopes card', () => {
     expect(within(rows[3]).getByTestId('envelope-bar').style.width).toBe('0%')
   })
 
-  it('sums spent so far and projects every envelope at its plan', async () => {
+  it('sums spent so far and projects an overspent envelope at its spend', async () => {
     renderSafeToSpend()
 
     await screen.findAllByTestId('envelope-row')
     const subtotals = screen.getByTestId('envelope-subtotals')
     expect(within(subtotals).getByText('$997.00 spent so far')).toBeInTheDocument()
-    // Entertainment is $46 over, but the projection is the fixed sum of
-    // the plans — the overspent envelope still counts at its $500.
-    expect(within(subtotals).getByText('$1,100.00 projected')).toBeInTheDocument()
+    // Each envelope counts at the larger of its plan or its spend, so
+    // Entertainment, $46 over, projects at its $546 — and spent so far
+    // plus the $149.00 still reserved is the projection.
+    expect(within(subtotals).getByText('$1,146.00 projected')).toBeInTheDocument()
   })
 
   it('draws a single rule between the last envelope and the subtotals', async () => {
@@ -1159,6 +1160,65 @@ describe('Leftover line', () => {
 
     // An edit can move an expense into last month, changing what it left.
     await waitFor(() => expect(previousCalls()).toBe(2))
+  })
+})
+
+describe('Free after envelopes line', () => {
+  // Figures the fixture's own envelopes would not add up to ($149.00
+  // reserved), so the line can only be reading the API's two fields.
+  const FREE = {
+    ...BUDGET_MONTH,
+    envelopes_reserved: 300,
+    free_after_envelopes: 1_700,
+  }
+  const LINE = '$1,700.00 free after envelopes · $300.00 still reserved'
+
+  it('shows what is free and what is still reserved in the hero', async () => {
+    stubApi({ '/api/budget-month': FREE, '/api/funds': FUNDS })
+    renderSafeToSpend()
+
+    const hero = await screen.findByTestId('sts-hero')
+    const line = await within(hero).findByTestId('free-after-envelopes')
+    expect(line).toHaveTextContent(LINE)
+  })
+
+  it('keeps the sign when the plans outrun safe-to-spend', async () => {
+    stubApi({
+      '/api/budget-month': {
+        ...BUDGET_MONTH,
+        envelopes_reserved: 500,
+        free_after_envelopes: -200,
+      },
+      '/api/funds': FUNDS,
+    })
+    renderSafeToSpend()
+
+    expect(
+      await screen.findByText(
+        '-$200.00 free after envelopes · $500.00 still reserved',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('hides while paged', async () => {
+    // May carries the fields too, so the line's absence there is the
+    // rule at work — a past month has nothing left to reserve.
+    stubApi({
+      '/api/budget-month': FREE,
+      '/api/budget-month?month=2026-05': {
+        ...MAY_BUDGET_MONTH,
+        envelopes_reserved: 300,
+        free_after_envelopes: 700,
+      },
+      '/api/funds': FUNDS,
+    })
+    renderSafeToSpend()
+    await screen.findByText(LINE)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous month' }))
+
+    await screen.findByText('May envelopes')
+    expect(screen.queryByTestId('free-after-envelopes')).not.toBeInTheDocument()
   })
 })
 
