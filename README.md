@@ -30,6 +30,8 @@ whole thing in plain SQL.
   subtotal column.
 - **Safe-to-spend** — total cash − bills due − money in funds. Monthly category envelopes
   with progress bars; overspending is allowed and simply reduces the headline number.
+  A line under it says what is still free once every envelope takes the rest of its
+  plan — the figure a one-off purchase is weighed against.
 - **Funds & goals** — sinking funds and dated goals as one concept. Notes are
   auto-derived, never hand-typed: "needs $X/mo to finish by June", "~2 yrs to target",
   "fully funded". A fund log beside them pages through each month's draws,

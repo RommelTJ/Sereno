@@ -116,7 +116,16 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   and shows the viewed month's headline from
   `GET /api/budget-month` (stored funding baseline − total spent) with the
   "total cash − bills due − money in funds" formula pill. On the current
-  month only, a leftover line rides under the pill — "May left $1,000.00
+  month only, a line under the pill says what is left once every
+  envelope takes the rest of its plan — "$1,700.00 free after envelopes
+  · $300.00 still reserved", the `free_after_envelopes` and
+  `envelopes_reserved` fields of `GET /api/budget-month` shown as the
+  API computed them. It is the number to weigh a one-off purchase
+  against: the headline still includes money the envelopes are going to
+  claim. An overspent envelope reserves nothing, and a free figure
+  below zero keeps its minus sign. The line is absent while paged — a
+  past month has nothing left to reserve. On the current
+  month only, a leftover line rides under it — "May left $1,000.00
   · $600.00 assigned · $400.00 unassigned": the previous month's closing
   safe-to-spend, read through a second `GET /api/budget-month?month=`,
   against this month's `rollover_assigned` (rollover top-ups are dated
@@ -160,9 +169,10 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   expense moves nothing, and neither does renaming an envelope or
   changing its plan. A footer under the bars
   totals the envelopes — "$X spent so far", the sum of their spending,
-  and "$Y projected", the sum of their plans. The projection is fixed:
-  an overspent envelope still counts at its plan. Both cover the
-  envelopes only and stand apart from the headline. Every envelope row is a tap
+  and "$Y projected", each envelope counted at the larger of its plan
+  or its spend. An overspent envelope projects at what it actually
+  took, so "spent so far" plus the hero's "still reserved" is the
+  projection. Both cover the envelopes only. Every envelope row is a tap
   target: tapping one filters the Activity feed to that envelope's own
   expenses — income, fund entries, and fund-funded lines belong to no
   envelope, so they drop out — with the

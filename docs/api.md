@@ -209,7 +209,23 @@ The budget slice:
   (`baseline − fund_contributions − total_spent`, where the baseline is the
   month's stored funding — never recomputed from live spend), and the
   activity list — expense lines, income events, and fund entries merged
-  newest first. Each envelope also carries `modified_seq`, ranking its
+  newest first. Two derived fields answer "can a one-off purchase happen
+  this month?", which early in the month the headline cannot — it still
+  holds money the envelopes are going to claim. `envelopes_reserved` is
+  what the envelopes with room left are still expected to take: the sum
+  of each envelope's `planned − spent`, floored at zero.
+  `free_after_envelopes` is `safe_to_spend − envelopes_reserved`,
+  equivalently `baseline − fund_contributions` minus each envelope at
+  the larger of its plan or its spend. An overspent envelope reserves
+  nothing further — its overspend is already in `total_spent` — and
+  never offsets another envelope's unspent room, so with $300.00 of room
+  in one envelope and another $50.00 over, $300.00 is reserved, not
+  $250.00. The figure is conservative: it assumes every envelope with
+  room left is spent in full and that the month's funding is complete,
+  and it goes negative when the plans outrun what is left.
+  `safe_to_spend` itself is unchanged — still the ledger truth, and the
+  closing value the next month's leftover line reads. Both fields are
+  computed for any month asked for. Each envelope also carries `modified_seq`, ranking its
   last expense change within the month: a counter that rises every time
   a discretionary line in that envelope is added, edited, or deleted, so
   larger is more recent and `null` means untouched this month. It
