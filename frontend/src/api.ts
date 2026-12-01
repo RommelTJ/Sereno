@@ -150,13 +150,18 @@ export interface ActivityItem {
 // rollover_assigned sums the month's rollover fund entries — last month's
 // leftover being given a job. It never joins the safe-to-spend
 // subtraction; the leftover line computes the unassigned remainder as the
-// previous month's safe_to_spend minus it.
+// previous month's safe_to_spend minus it. envelopes_reserved is what the
+// envelopes with room left are still expected to take (an overspent one
+// reserves nothing), and free_after_envelopes is safe_to_spend minus
+// that — computed by the API so every reader lands on the same number.
 export interface BudgetMonth {
   month: string
   baseline: number
   rollover_assigned: number
   total_spent: number
   safe_to_spend: number
+  envelopes_reserved: number
+  free_after_envelopes: number
   categories: Envelope[]
   activity: ActivityItem[]
 }

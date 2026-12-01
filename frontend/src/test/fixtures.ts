@@ -94,13 +94,17 @@ export const NET_WORTH = {
 // stored funding, safe_to_spend = baseline − total_spent. Entertainment is
 // over budget; Travel has no plan yet (planned 0). rollover_assigned is the
 // sum of the month's rollover fund entries — $600 of May's leftover already
-// given a job.
+// given a job. envelopes_reserved is the room left in Groceries ($113) and
+// Gas ($36) — over-budget Entertainment reserves nothing — and
+// free_after_envelopes is safe_to_spend minus it.
 export const BUDGET_MONTH: BudgetMonth = {
   month: '2026-06',
   baseline: 5_200,
   rollover_assigned: 600,
   total_spent: 1_530,
   safe_to_spend: 3_670,
+  envelopes_reserved: 149,
+  free_after_envelopes: 3_521,
   categories: [
     {
       id: 1,
