@@ -351,9 +351,13 @@ def update_fund(fund_id: int, update: FundUpdate, db: Db) -> Fund:
     catch-up reads the target each time it runs, so the months the fund
     sat at the old one would all read as owed. The plans due under the
     old target land first, then a restatement of today's balance becomes
-    the anchor, and funding resumes on the next 1st. A NULL plan pauses
-    funding without archiving: the balance stays parked and the fund
-    drops out of the monthly catch-up. Its anchor stops advancing while
+    the anchor, and funding resumes on the next 1st. The catch-up reads
+    the plan each time it runs too, so a revised plan settles the same
+    way: the months still due land at the old plan before the new one is
+    written, and the new plan applies from the next 1st. A NULL plan
+    pauses funding without archiving: the months due before the pause
+    land first, then the balance stays parked and the fund drops out of
+    the monthly catch-up. Its anchor stops advancing while
     it is out, so a plan set on a paused fund re-anchors the same way —
     the paused months are forgiven like the months at target, never
     backfilled — and a save that both resumes the plan and moves the
@@ -369,22 +373,30 @@ def update_fund(fund_id: int, update: FundUpdate, db: Db) -> Fund:
     # target turn the fund open-ended.
     fields = update.model_dump(exclude_unset=True)
     today = date.today()
+    settle = False
     reanchor = False
     if "target_amount" in fields:
         target = fields["target_amount"] = to_cents(fields["target_amount"])
         old_target = stored["target_amount"]
         if target != old_target:
-            # The catch-up is lazy, so a revision has to behave as if every
-            # past 1st had already run under the target in force that day:
-            # whatever is still due lands now, before the target changes.
-            apply_monthly_plans(db, today)
+            settle = True
             reanchor = old_target is not None and (target is None or target > old_target)
     if "monthly_plan" in fields:
         plan = fields["monthly_plan"] = to_cents(fields["monthly_plan"] or None)
+        old_plan = stored["monthly_plan"]
         # Nothing is due under a paused plan — a stored 0, which create
         # keeps, pauses like a NULL — so a resume has no months to settle
-        # first, only the stale anchor to move.
-        reanchor = reanchor or (bool(plan) and not stored["monthly_plan"])
+        # first, only the stale anchor to move. A plan that is funding
+        # owes its due months at the old amount, whether the new value
+        # reprices it or pauses it.
+        settle = settle or (bool(old_plan) and plan != old_plan)
+        reanchor = reanchor or (bool(plan) and not old_plan)
+    if settle:
+        # The catch-up is lazy, so a revision has to behave as if every
+        # past 1st had already run under the target and plan in force
+        # that day: whatever is still due lands now, before either
+        # changes.
+        apply_monthly_plans(db, today)
     if reanchor:
         # The restatement carries the balance as of today — a
         # future-dated entry stays ahead of it — and moves nothing, so
