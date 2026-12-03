@@ -775,6 +775,59 @@ class TestUpdateFund:
             (first_of_month(3), 10000, 0, None),
         ]
 
+    @pytest.mark.parametrize("paused_plan", [None, 0])
+    def test_a_resumed_plan_funds_forward_not_back(self, client, paused_plan):
+        # A paused fund is skipped by the catch-up, so its anchor never
+        # advances: a plan set again would make every paused month look
+        # owed. Those months are forgiven, like months spent at target —
+        # the resume restates the balance today, and the plan funds from
+        # the next 1st. A stored 0 (POST /api/funds keeps one) is the same
+        # pause as a NULL.
+        fund_id = insert_fund("Travel fund", monthly_plan=paused_plan)
+        insert_fund_entry(fund_id, first_of_month(3), 4200)
+        response = client.put(f"/api/funds/{fund_id}", json={"monthly_plan": 300})
+        assert response.status_code == 200
+        assert response.json()["balance"] == 4200
+        (listed,) = client.get("/api/funds").json()
+        assert listed["balance"] == 4200
+        assert fetch_fund_entries_with_source(fund_id) == [
+            (first_of_month(3), 4200, 0, None),
+            (date.today().isoformat(), 4200, 0, None),
+        ]
+        # The restatement moves nothing, so the fund log never shows it.
+        assert client.get("/api/fund-entries", params={"fund_id": fund_id}).json() == []
+
+    def test_a_resume_alongside_a_raised_target_restates_once(self, client):
+        # Both edits re-anchor the schedule; one save carrying both needs
+        # only the one restatement.
+        fund_id = insert_fund("Emergency fund", target_amount=10000)
+        insert_fund_entry(fund_id, first_of_month(3), 10000)
+        response = client.put(
+            f"/api/funds/{fund_id}", json={"target_amount": 15000, "monthly_plan": 500}
+        )
+        assert response.status_code == 200
+        (listed,) = client.get("/api/funds").json()
+        assert listed["balance"] == 10000
+        assert fetch_fund_entries_with_source(fund_id) == [
+            (first_of_month(3), 10000, 0, None),
+            (date.today().isoformat(), 10000, 0, None),
+        ]
+
+    @pytest.mark.parametrize("plan", [None, 0])
+    def test_a_plan_that_stays_paused_appends_nothing(self, client, plan):
+        # The funds screen sends the plan with every save, so a rename of
+        # a paused fund must leave the history alone.
+        fund_id = insert_fund("Travel fund")
+        insert_fund_entry(fund_id, first_of_month(3), 4200)
+        response = client.put(
+            f"/api/funds/{fund_id}", json={"name": "Japan fund", "monthly_plan": plan}
+        )
+        assert response.status_code == 200
+        client.get("/api/funds")
+        assert fetch_fund_entries_with_source(fund_id) == [
+            (first_of_month(3), 4200, 0, None),
+        ]
+
 
 class TestTopUpFund:
     def test_appends_a_top_up_entry_dated_today(self, client):
