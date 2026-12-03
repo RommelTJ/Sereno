@@ -4,6 +4,25 @@ Newest first. Each entry says what changed and why it was worth
 changing; the version it names is the one in the README header and
 in `GET /api/health`.
 
+v3.29.1 — Resuming a paused fund plan no longer backfills the paused
+months. A fund without a monthly plan is skipped by the catch-up, so
+its schedule's anchor stood still for as long as it was paused; setting
+a plan again made every 1st since that anchor due, and the next read
+appended one contribution per paused month, dated into those months. A
+fund holding $4,200 and paused for three months jumped to $5,100 the
+moment a $300 plan was set, and the closed months' `funds_in` and
+safe-to-spend changed after the fact. `PUT /api/funds/{id}` now
+re-anchors the schedule when a plan is set on a paused fund, with the
+same zero-contribution, null-source `fund_entry` a raised or cleared
+target appends: it restates today's balance, moves nothing, and funding
+resumes on the next 1st. Paused months are forgiven, the way months
+spent at target already were. A plan set on a 1st starts the month
+after, and a save that resumes the plan and moves the target away
+appends the one entry. Revising a plan that is already funding, or
+re-saving a paused one, appends nothing. Contributions already
+backfilled by an earlier resume are untouched. No schema or migration
+changes (issue #223).
+
 v3.29.0 — Safe-to-spend says what is still free once the envelopes
 take their plans. The headline answers "what has not been spent yet",
 which early in the month still includes money the envelopes are going
