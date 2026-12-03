@@ -392,9 +392,15 @@ The funds slice:
   anchor, and funding resumes on the next 1st. That entry moves nothing,
   so the fund log skips it and safe-to-spend never hears of it; like any
   entry, it is the fund's latest, so a top-up can no longer be dated
-  before it. A lowered or unchanged target appends nothing. A null plan
+  before it. A lowered or unchanged target appends nothing. A revised
+  plan is settled the same way, since the catch-up reads the plan each
+  time it runs too: the contributions still due land at the old plan
+  before the new one is written, and the new plan applies from the next
+  1st — a plan revised on a 1st funds that month at the old amount. A
+  null plan
   (0 is normalized to NULL, so "$0 / mo" never renders) pauses funding
-  without archiving: the balance stays parked and the fund drops out of
+  without archiving: the contributions due before the pause land first,
+  then the balance stays parked and the fund drops out of
   the monthly catch-up until a new plan is set. Setting one never funds
   the paused months: the schedule's anchor stood still while the fund
   was out of the catch-up, so every 1st since would otherwise read as
@@ -402,7 +408,7 @@ The funds slice:
   funding resumes on the next 1st — a plan set on a 1st starts the
   month after. A save that resumes the plan and moves the target away
   appends the one entry; revising a plan that is already funding, or
-  re-saving a paused one, appends nothing. A blank name, a zero or
+  re-saving a paused one, appends no restatement. A blank name, a zero or
   negative target, or a negative plan is a 422; an unknown fund is a 404.
 - `POST /api/funds/{id}/top-up` — a one-time move between the month's
   safe-to-spend and the fund, the one-off sibling of the automatic
