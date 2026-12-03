@@ -317,7 +317,9 @@ The funds slice:
   target are forgiven
   rather than owed — a drawdown resumes funding from its own month
   forward at the normal pace, and a raised or cleared target resumes it
-  from the next 1st (see `PUT /api/funds/{id}`). An open-ended fund (no target) has no
+  from the next 1st (see `PUT /api/funds/{id}`). Months spent paused are
+  forgiven the same way: a fund without a plan is skipped, and a plan
+  set again funds from the next 1st. An open-ended fund (no target) has no
   finish line, and a goal's target date is a deadline, never a kill
   switch: a dated goal past its date keeps funding until it hits the
   target or its plan is paused.
@@ -393,7 +395,14 @@ The funds slice:
   before it. A lowered or unchanged target appends nothing. A null plan
   (0 is normalized to NULL, so "$0 / mo" never renders) pauses funding
   without archiving: the balance stays parked and the fund drops out of
-  the monthly catch-up until a new plan is set. A blank name, a zero or
+  the monthly catch-up until a new plan is set. Setting one never funds
+  the paused months: the schedule's anchor stood still while the fund
+  was out of the catch-up, so every 1st since would otherwise read as
+  owed. The same restatement entry re-anchors the schedule today, and
+  funding resumes on the next 1st — a plan set on a 1st starts the
+  month after. A save that resumes the plan and moves the target away
+  appends the one entry; revising a plan that is already funding, or
+  re-saving a paused one, appends nothing. A blank name, a zero or
   negative target, or a negative plan is a 422; an unknown fund is a 404.
 - `POST /api/funds/{id}/top-up` — a one-time move between the month's
   safe-to-spend and the fund, the one-off sibling of the automatic

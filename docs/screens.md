@@ -306,7 +306,9 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   archiving, a blank emoji clears it, and a blank name saves nothing) and
   refetches so the name, emoji, `saved / target` amount, progress bar and
   note update — a raised target reopens a finished fund, which resumes
-  funding on the next 1st, and a target lowered below the balance turns
+  funding on the next 1st, a $ / month set on a paused fund resumes it
+  on the next 1st too, with the paused months never backfilled, and a
+  target lowered below the balance turns
   it accent green — Cancel closes without a request — and an
   Archive button that retires the fund via `POST /api/funds/{id}/archive`
   and refetches the list — a finished goal disappears from the card, the
