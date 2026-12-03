@@ -537,17 +537,45 @@ class TestUpdateFund:
         (listed,) = client.get("/api/funds").json()
         assert listed["monthly_plan"] == 1000
 
-    def test_a_null_plan_pauses_the_fund(self, client):
+    def test_a_revised_plan_first_settles_the_months_due_under_the_old_one(self, client):
+        # No read has funded the last two 1sts yet. Each was due under the
+        # plan in force that day, so both land at the old $500 before the
+        # new plan is written — the lazy catch-up would otherwise price
+        # them at whatever plan is stored when it next runs.
+        fund_id = insert_fund("Emergency fund", target_amount=30000, monthly_plan=500)
+        insert_fund_entry(fund_id, first_of_month(2), 10000)
+        response = client.put(f"/api/funds/{fund_id}", json={"monthly_plan": 1000})
+        assert response.status_code == 200
+        assert response.json()["balance"] == 11000
+        (listed,) = client.get("/api/funds").json()
+        assert listed["balance"] == 11000
+        assert fetch_fund_entries_with_source(fund_id) == [
+            (first_of_month(2), 10000, 0, None),
+            (first_of_month(1), 10500, 500, "monthly_plan"),
+            (first_of_month(0), 11000, 500, "monthly_plan"),
+        ]
+
+    @pytest.mark.parametrize("paused_plan", [None, 0])
+    def test_a_paused_plan_first_settles_the_months_due_before_the_pause(self, client, paused_plan):
         # Setting the plan to blank pauses funding without archiving: the
         # fund keeps its balance and drops out of the monthly catch-up.
-        fund_id = insert_fund("Emergency fund", target_amount=30000, monthly_plan=500)
-        insert_fund_entry(fund_id, first_of_month(1), 10000)
-        response = client.put(f"/api/funds/{fund_id}", json={"monthly_plan": None})
+        # The months already due were owed before the pause, so they land
+        # first — a paused fund is skipped by the catch-up, and a later
+        # resume forgives whatever the pause left unfunded.
+        fund_id = insert_fund("Travel fund", monthly_plan=300)
+        insert_fund_entry(fund_id, first_of_month(2), 4200)
+        response = client.put(f"/api/funds/{fund_id}", json={"monthly_plan": paused_plan})
         assert response.status_code == 200
-        assert response.json()["monthly_plan"] is None
-        (fund,) = client.get("/api/funds").json()
-        assert fund["balance"] == 10000
-        assert len(fetch_fund_entries_with_source(fund_id)) == 1
+        fund = response.json()
+        assert fund["monthly_plan"] is None
+        assert fund["balance"] == 4800
+        (listed,) = client.get("/api/funds").json()
+        assert listed["balance"] == 4800
+        assert fetch_fund_entries_with_source(fund_id) == [
+            (first_of_month(2), 4200, 0, None),
+            (first_of_month(1), 4500, 300, "monthly_plan"),
+            (first_of_month(0), 4800, 300, "monthly_plan"),
+        ]
 
     def test_a_zero_plan_is_stored_as_null(self, client):
         # 0 and blank both mean "no plan": normalizing keeps "$0 / mo" from
