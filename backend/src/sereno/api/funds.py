@@ -263,7 +263,9 @@ def apply_monthly_plans(db: sqlite3.Connection, today: date) -> None:
     query would never see. A target that moves away would undo that
     forgiveness — the quiet months would all fall short of the new finish
     line — so update_fund re-anchors the schedule with a restatement
-    when it raises or clears one. Parallel reads race this catch-up on
+    when it raises or clears one. A paused fund is skipped here, so its
+    anchor goes stale the same way, and update_fund re-anchors it when
+    a plan is set again. Parallel reads race this catch-up on
     separate connections — both can read the anchors before either
     commits — so the insert is OR IGNORE against 0012's
     one-planned-row-per-fund-per-date unique index: a losing racer is a
@@ -351,8 +353,14 @@ def update_fund(fund_id: int, update: FundUpdate, db: Db) -> Fund:
     old target land first, then a restatement of today's balance becomes
     the anchor, and funding resumes on the next 1st. A NULL plan pauses
     funding without archiving: the balance stays parked and the fund
-    drops out of the monthly catch-up."""
-    stored = db.execute("SELECT target_amount FROM fund WHERE id = ?", (fund_id,)).fetchone()
+    drops out of the monthly catch-up. Its anchor stops advancing while
+    it is out, so a plan set on a paused fund re-anchors the same way —
+    the paused months are forgiven like the months at target, never
+    backfilled — and a save that both resumes the plan and moves the
+    target away appends the one restatement."""
+    stored = db.execute(
+        "SELECT target_amount, monthly_plan FROM fund WHERE id = ?", (fund_id,)
+    ).fetchone()
     if stored is None:
         raise HTTPException(status_code=404, detail="fund not found")
     # exclude_unset, not exclude_none: an omitted emoji keeps the stored
@@ -360,6 +368,8 @@ def update_fund(fund_id: int, update: FundUpdate, db: Db) -> Fund:
     # coalesce an active fund's funding into a pause, nor an omitted
     # target turn the fund open-ended.
     fields = update.model_dump(exclude_unset=True)
+    today = date.today()
+    reanchor = False
     if "target_amount" in fields:
         target = fields["target_amount"] = to_cents(fields["target_amount"])
         old_target = stored["target_amount"]
@@ -367,22 +377,26 @@ def update_fund(fund_id: int, update: FundUpdate, db: Db) -> Fund:
             # The catch-up is lazy, so a revision has to behave as if every
             # past 1st had already run under the target in force that day:
             # whatever is still due lands now, before the target changes.
-            today = date.today()
             apply_monthly_plans(db, today)
-            if old_target is not None and (target is None or target > old_target):
-                # The restatement carries the balance as of today — a
-                # future-dated entry stays ahead of it — and moves
-                # nothing, so the fund log skips it and the headline,
-                # which filters on source, never hears of it.
-                db.execute(
-                    "INSERT INTO fund_entry (fund_id, as_of_date, balance)"
-                    " SELECT ?, ?, COALESCE((SELECT e.balance FROM fund_entry e"
-                    "   WHERE e.fund_id = ? AND e.as_of_date <= ?"
-                    "   ORDER BY e.as_of_date DESC, e.id DESC LIMIT 1), 0)",
-                    (fund_id, today.isoformat(), fund_id, today.isoformat()),
-                )
+            reanchor = old_target is not None and (target is None or target > old_target)
     if "monthly_plan" in fields:
-        fields["monthly_plan"] = to_cents(fields["monthly_plan"] or None)
+        plan = fields["monthly_plan"] = to_cents(fields["monthly_plan"] or None)
+        # Nothing is due under a paused plan — a stored 0, which create
+        # keeps, pauses like a NULL — so a resume has no months to settle
+        # first, only the stale anchor to move.
+        reanchor = reanchor or (bool(plan) and not stored["monthly_plan"])
+    if reanchor:
+        # The restatement carries the balance as of today — a
+        # future-dated entry stays ahead of it — and moves nothing, so
+        # the fund log skips it and the headline, which filters on
+        # source, never hears of it.
+        db.execute(
+            "INSERT INTO fund_entry (fund_id, as_of_date, balance)"
+            " SELECT ?, ?, COALESCE((SELECT e.balance FROM fund_entry e"
+            "   WHERE e.fund_id = ? AND e.as_of_date <= ?"
+            "   ORDER BY e.as_of_date DESC, e.id DESC LIMIT 1), 0)",
+            (fund_id, today.isoformat(), fund_id, today.isoformat()),
+        )
     if fields:
         assignments = ", ".join(f"{column} = ?" for column in fields)
         db.execute(f"UPDATE fund SET {assignments} WHERE id = ?", (*fields.values(), fund_id))
