@@ -4,6 +4,25 @@ Newest first. Each entry says what changed and why it was worth
 changing; the version it names is the one in the README header and
 in `GET /api/health`.
 
+v3.29.2 — Changing or pausing a fund plan no longer misprices the
+months still due. The monthly catch-up is lazy and reads the fund's
+plan each time it runs, so `PUT /api/funds/{id}` writing a new
+`monthly_plan` before any read had funded the months already past
+priced them at the new plan: a $500 plan two months behind, revised to
+$1,000, received two $1,000 contributions on the next read. A pause
+dropped them outright, since a fund without a plan is skipped, and
+since v3.29.1 a later resume forgave them for good. The endpoint now
+runs the catch-up before it writes a changed plan, the way it already
+did for a changed target: the contributions due land at the plan in
+force on their 1st, and the new plan, or the pause, applies from the
+next 1st. A save that changes both the target and the plan settles
+once, before either is written. Resuming a paused plan has nothing to
+settle and is unchanged, as is re-saving the same plan. Reach was
+narrow: only a `PUT` with no read before it, which the Funds & goals
+screen never sends, since it reads `GET /api/funds` first. Months
+already mispriced or dropped are untouched. No schema or migration
+changes (issue #227).
+
 v3.29.1 — Resuming a paused fund plan no longer backfills the paused
 months. A fund without a monthly plan is skipped by the catch-up, so
 its schedule's anchor stood still for as long as it was paused; setting
