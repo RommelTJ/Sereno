@@ -36,7 +36,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
-from sereno.api.config import SpendPlan, get_spend_plan
+from sereno.api.config import AnchorMode, SpendPlan, get_spend_plan
 from sereno.db.connection import get_db
 from sereno.engine.guardrails import Zone, evaluate_guardrails
 from sereno.money import to_dollars
@@ -58,7 +58,13 @@ class Guardrails(BaseModel):
     spend_months: int
     drawdown_start: date | None
     rate: float
+    # The anchor in force, and where it came from: entered_rate is the
+    # hand-set rate, stamped_rate the one a drawdown stamp replaced it
+    # with — null unless a stamp is the row in force.
     initial_rate: float
+    anchor_mode: AnchorMode
+    entered_rate: float | None
+    stamped_rate: float | None
     band: float
     lower: float
     upper: float
@@ -175,6 +181,26 @@ def _stamp_initial_rate(db: sqlite3.Connection, plan: SpendPlan) -> SpendPlan:
     return get_spend_plan(db) or plan
 
 
+def _anchor_rates(db: sqlite3.Connection, plan: SpendPlan) -> tuple[float | None, float | None]:
+    """The (entered, stamped) rates behind the plan in force. A hand-set
+    row is its own entered rate and carries no stamp. A stamped row
+    reports its rate as the stamp, and the entered rate is the one the
+    newest hand-set row would have resolved to — what the anchor was
+    before the stamp moved it, null if no rate had been typed."""
+    stamped = db.execute(
+        "SELECT initial_rate_stamped FROM spend_plan WHERE id = ?", (plan.id,)
+    ).fetchone()[0]
+    if not stamped:
+        return plan.initial_rate, None
+    entered = db.execute(
+        "SELECT initial_rate FROM spend_plan"
+        " WHERE initial_rate_stamped = 0 AND effective_date <= ?"
+        " ORDER BY effective_date DESC, id DESC LIMIT 1",
+        (date.today().isoformat(),),
+    ).fetchone()
+    return (entered["initial_rate"] if entered else None), plan.initial_rate
+
+
 @router.get("/guardrails")
 def get_guardrails(db: Db, spend: Spend = None) -> Guardrails | None:
     plan = get_spend_plan(db)
@@ -192,6 +218,7 @@ def get_guardrails(db: Db, spend: Spend = None) -> Guardrails | None:
         tested_spend, source = spend, "what_if"
     else:
         tested_spend = resolved_spend
+    entered_rate, stamped_rate = _anchor_rates(db, plan)
     decision = evaluate_guardrails(
         spend=tested_spend,
         investable=investable,
@@ -207,6 +234,9 @@ def get_guardrails(db: Db, spend: Spend = None) -> Guardrails | None:
         drawdown_start=plan.drawdown_start,
         rate=decision.rate,
         initial_rate=plan.initial_rate,
+        anchor_mode=plan.anchor_mode,
+        entered_rate=entered_rate,
+        stamped_rate=stamped_rate,
         band=plan.guardrail_band,
         lower=decision.lower,
         upper=decision.upper,
