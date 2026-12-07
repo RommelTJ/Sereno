@@ -955,7 +955,7 @@ describe('Assumptions card', () => {
     render(<Settings />)
 
     const card = await screen.findByTestId('assumptions-card')
-    expect(within(card).getAllByText('—')).toHaveLength(8)
+    expect(within(card).getAllByText('—')).toHaveLength(9)
   })
 
   it('shows the drawdown start beside the guardrail knobs', async () => {
@@ -1493,7 +1493,10 @@ describe('Editing appends new config rows', () => {
 
     fireEvent.click(within(card).getByRole('button', { name: 'Save' }))
 
-    expect(await within(card).findByText('Fixed')).toBeInTheDocument()
+    // The open select also holds a "Fixed" option, so wait for the
+    // summary to come back before reading the saved mode.
+    await within(card).findByRole('button', { name: 'Edit' })
+    expect(within(card).getByText('Fixed')).toBeInTheDocument()
     const body = JSON.parse(
       postCalls(fetchMock, '/api/spend-plan')[0][1]?.body as string,
     )

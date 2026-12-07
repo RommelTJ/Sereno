@@ -1,5 +1,6 @@
 // Pure derivations for the Settings & data view.
 
+import type { AnchorMode } from './guardrails.ts'
 import type {
   Account,
   AccountClassificationInput,
@@ -100,6 +101,17 @@ export const KIND_OPTIONS = [
   { value: 'home', label: 'Home' },
   { value: 'car', label: 'Car' },
 ]
+
+// The spend plan's anchor modes, default first: stamping at drawdown is
+// what a plan that never named a mode does.
+export const ANCHOR_MODE_OPTIONS: { value: AnchorMode; label: string }[] = [
+  { value: 'stamp_at_drawdown', label: 'Stamps at drawdown' },
+  { value: 'fixed', label: 'Fixed' },
+]
+
+export function anchorModeLabel(mode: AnchorMode): string {
+  return mode === 'fixed' ? 'Fixed' : 'Stamps at drawdown'
+}
 
 export const TAX_TREATMENT_OPTIONS = [
   { value: 'NONE', label: 'None' },
@@ -319,6 +331,7 @@ export interface AssumptionsFormValues {
   initialRatePct: string
   bandPct: string
   drawdownStart: string
+  anchorMode: AnchorMode
 }
 
 export function assumptionsFormValues(
@@ -343,6 +356,7 @@ export function assumptionsFormValues(
         : '',
     bandPct: spendPlan ? toPercent(spendPlan.guardrail_band) : '',
     drawdownStart: spendPlan?.drawdown_start ?? '',
+    anchorMode: spendPlan?.anchor_mode ?? 'stamp_at_drawdown',
   }
 }
 
@@ -356,6 +370,8 @@ export interface AssumptionsEdit {
 // The rate and band fields hold percent ("2.94") for the stored fractions
 // (0.0294). A blank rate clears the anchor — Guardrails returns to its
 // empty state — and a blank band falls to the schema's ±20% default.
+// The body is a full spend-plan row: the anchor mode always rides
+// along, so an unrelated save never resets it.
 export function assumptionsEdits(
   values: AssumptionsFormValues,
   assumption: Assumption | null,
@@ -391,7 +407,8 @@ export function assumptionsEdits(
     spend !== spendPlan.annual_target ||
     initialRate !== spendPlan.initial_rate ||
     (band ?? 0.2) !== spendPlan.guardrail_band ||
-    drawdownStart !== spendPlan.drawdown_start
+    drawdownStart !== spendPlan.drawdown_start ||
+    values.anchorMode !== spendPlan.anchor_mode
   if (spend != null && planChanged) {
     edit.spendPlan = {
       effective_date: today,
@@ -399,6 +416,7 @@ export function assumptionsEdits(
       ...(initialRate != null && { initial_rate: initialRate }),
       ...(band != null && { guardrail_band: band }),
       ...(drawdownStart != null && { drawdown_start: drawdownStart }),
+      anchor_mode: values.anchorMode,
     }
   }
   return edit

@@ -92,6 +92,8 @@ import {
   assumptionsEdits,
   assumptionsFormValues,
   bracketLabel,
+  ANCHOR_MODE_OPTIONS,
+  anchorModeLabel,
   EMPTY_BRACKET,
   stateTreatmentLabel,
   classificationInput,
@@ -1040,6 +1042,18 @@ function AssumptionsCard({
             value={values.drawdownStart}
             onChange={set('drawdownStart')}
           />
+          <SelectField
+            id="assumption-anchor-mode"
+            label="Anchor"
+            value={values.anchorMode}
+            options={ANCHOR_MODE_OPTIONS}
+            onChange={(value) =>
+              setValues((current) => ({
+                ...current,
+                anchorMode: value === 'fixed' ? 'fixed' : 'stamp_at_drawdown',
+              }))
+            }
+          />
           {preview && (
             <p
               data-testid="band-preview"
@@ -1088,6 +1102,10 @@ function AssumptionsCard({
           <ConfigLine
             label="Drawdown start"
             value={spendPlan?.drawdown_start ?? '—'}
+          />
+          <ConfigLine
+            label="Anchor"
+            value={spendPlan ? anchorModeLabel(spendPlan.anchor_mode) : '—'}
           />
         </div>
       )}

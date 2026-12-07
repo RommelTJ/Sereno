@@ -250,6 +250,9 @@ export interface SpendPlan {
   // The effective-dated moment real drawdown begins, set once — null
   // until it is scheduled; usually staged years ahead of the date.
   drawdown_start: string | null
+  // Whether the anchor stays at the entered initial_rate ('fixed') or is
+  // re-stamped from actuals when drawdown begins.
+  anchor_mode: AnchorMode
 }
 
 // GET /api/spend-bands: the saved age-banded spend schedule — the
@@ -699,6 +702,7 @@ export interface SpendPlanInput {
   initial_rate?: number
   guardrail_band?: number
   drawdown_start?: string
+  anchor_mode?: AnchorMode
 }
 
 // A spend band as the screens hold it. The note never travels in
