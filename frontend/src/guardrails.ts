@@ -9,6 +9,17 @@ import { formatUsd } from './ledger.ts'
 
 export type Zone = 'cut' | 'hold' | 'raise'
 
+// The bridge guardrail's zones: the three above, plus floor_short when
+// even floor spending is not covered to the unlock — a cut no longer
+// fixes that. Binding names whichever guardrail reads stricter.
+export type BridgeZone = 'floor_short' | 'cut' | 'hold' | 'raise'
+export type Binding = 'rate' | 'bridge'
+
+// How the anchor behaves at drawdown: 'fixed' keeps the entered rate
+// for good; 'stamp_at_drawdown' replaces it with the actual rate the
+// first time guardrails are read on or after drawdown_start.
+export type AnchorMode = 'fixed' | 'stamp_at_drawdown'
+
 // The engine's null can mean missing config/balances or an empty
 // portfolio; the accounts tell those apart. With no active investable
 // account, no amount of config or balances lights Guardrails up.
@@ -101,6 +112,26 @@ export function drawdownStatus(drawdownStart: string | null, today: string): str
     : `Live — drawdown since ${drawdownStart}`
 }
 
+// The header's anchor line: the rate the band is centred on and how it
+// got there. A stamp names the entered rate it replaced, so a stamp
+// that loosened the band is visible instead of silent.
+export function anchorCopy(guardrails: {
+  initial_rate: number
+  anchor_mode: AnchorMode
+  entered_rate: number | null
+  stamped_rate: number | null
+}): string {
+  if (guardrails.stamped_rate != null) {
+    const stamped = `Anchor ${formatRate(guardrails.stamped_rate)} stamped at drawdown`
+    return guardrails.entered_rate != null
+      ? `${stamped} · entered ${formatRate(guardrails.entered_rate)}`
+      : stamped
+  }
+  const mode =
+    guardrails.anchor_mode === 'fixed' ? 'fixed' : 'stamps at drawdown'
+  return `Anchor ${formatRate(guardrails.initial_rate)} · ${mode}`
+}
+
 export interface ZoneCopy {
   status: string
   message: string
@@ -129,5 +160,61 @@ export function zoneCopy(zone: Zone, spend: number): ZoneCopy {
     status: 'Hold steady',
     message: `Hold steady — keep spending ${formatUsd(spend)}`,
     sub: "You're inside both guardrails. No change recommended.",
+  }
+}
+
+// "1.31274" → "1.31×" — coverage is accessible ÷ need, a multiple.
+export function formatCoverage(coverage: number): string {
+  return `${coverage.toFixed(2)}×`
+}
+
+// The two bridge zones that read red: the plan is not covered, or not
+// even the floor is.
+export function isBridgeShort(zone: BridgeZone): boolean {
+  return zone === 'cut' || zone === 'floor_short'
+}
+
+// "9.3 years to 2036, at zero growth" — how far the bridge runs and the
+// assumption its need is summed under.
+export function bridgeHorizon(bridge: {
+  years_to_unlock: number
+  unlock_year: number
+}): string {
+  return `${bridge.years_to_unlock.toFixed(1)} years to ${bridge.unlock_year}, at zero growth`
+}
+
+export function floorSourceCopy(source: 'plan' | 'mandatory' | null): string {
+  return source === 'plan' ? 'set on the plan' : 'mandatory envelopes'
+}
+
+// The bridge banner and card-status copy per zone. The response is the
+// rate guardrail's ~10% in the three shared zones; floor_short has no
+// spending response left to recommend.
+export function bridgeZoneCopy(zone: BridgeZone): ZoneCopy {
+  if (zone === 'floor_short') {
+    return {
+      status: 'Floor not covered',
+      message: 'Even floor spending is not covered',
+      sub: 'Accessible assets fall short of floor spending until the unlock. A spending cut no longer fixes this — income or an early-access method is the lever.',
+    }
+  }
+  if (zone === 'cut') {
+    return {
+      status: 'Cut ~10%',
+      message: 'Trim spending ~10%',
+      sub: 'Accessible assets cover the spending due before the unlock below the cut threshold.',
+    }
+  }
+  if (zone === 'raise') {
+    return {
+      status: 'Room to raise',
+      message: 'The bridge has room to raise ~10%',
+      sub: 'Accessible assets cover the spending due before the unlock above the raise threshold.',
+    }
+  }
+  return {
+    status: 'Hold steady',
+    message: 'The bridge is covered',
+    sub: 'Accessible assets cover the spending due before the unlock, inside both thresholds.',
   }
 }

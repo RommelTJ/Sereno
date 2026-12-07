@@ -92,6 +92,9 @@ import {
   assumptionsEdits,
   assumptionsFormValues,
   bracketLabel,
+  ANCHOR_MODE_OPTIONS,
+  anchorModeLabel,
+  bridgeThresholdsCopy,
   EMPTY_BRACKET,
   stateTreatmentLabel,
   classificationInput,
@@ -1040,6 +1043,36 @@ function AssumptionsCard({
             value={values.drawdownStart}
             onChange={set('drawdownStart')}
           />
+          <SelectField
+            id="assumption-anchor-mode"
+            label="Anchor"
+            value={values.anchorMode}
+            options={ANCHOR_MODE_OPTIONS}
+            onChange={(value) =>
+              setValues((current) => ({
+                ...current,
+                anchorMode: value === 'fixed' ? 'fixed' : 'stamp_at_drawdown',
+              }))
+            }
+          />
+          <EditField
+            id="assumption-floor"
+            label="Floor $ / yr"
+            value={values.floor}
+            onChange={set('floor')}
+          />
+          <EditField
+            id="assumption-bridge-cut"
+            label="Bridge cut below ×"
+            value={values.bridgeCutCoverage}
+            onChange={set('bridgeCutCoverage')}
+          />
+          <EditField
+            id="assumption-bridge-raise"
+            label="Bridge raise above ×"
+            value={values.bridgeRaiseCoverage}
+            onChange={set('bridgeRaiseCoverage')}
+          />
           {preview && (
             <p
               data-testid="band-preview"
@@ -1088,6 +1121,24 @@ function AssumptionsCard({
           <ConfigLine
             label="Drawdown start"
             value={spendPlan?.drawdown_start ?? '—'}
+          />
+          <ConfigLine
+            label="Anchor"
+            value={spendPlan ? anchorModeLabel(spendPlan.anchor_mode) : '—'}
+          />
+          <ConfigLine
+            label="Floor"
+            value={
+              spendPlan
+                ? spendPlan.floor_annual != null
+                  ? `${formatUsd(spendPlan.floor_annual)} / yr`
+                  : 'mandatory envelopes'
+                : '—'
+            }
+          />
+          <ConfigLine
+            label="Bridge thresholds"
+            value={spendPlan ? bridgeThresholdsCopy(spendPlan) : '—'}
           />
         </div>
       )}

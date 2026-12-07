@@ -54,6 +54,7 @@ from sereno.api.sourcing import (
     current_age,
     current_tax_param,
     engine_brackets,
+    first_unlock_age,
     load_tiered_buckets,
     modelling_warnings,
     state_tax_for,
@@ -200,16 +201,6 @@ class Forecast(BaseModel):
     # year — read after the overrides, so a what-if yield clears the
     # staking one. Empty when the plan is complete.
     warnings: list[ModellingWarning]
-
-
-def _first_unlock_age(buckets: list[Bucket]) -> float | None:
-    """When the earliest locked bucket opens, measured on the caller's
-    own age axis: a younger owner's gate lands later there than the age
-    she will actually be. None when nothing is gated."""
-    gates = [
-        bucket.access_age - bucket.age_offset for bucket in buckets if bucket.access_age is not None
-    ]
-    return min(gates) if gates else None
 
 
 def _series(result: ForecastResult, tiers: list[int]) -> list[ForecastPointOut]:
@@ -591,7 +582,7 @@ def get_forecast(
         ss_spouse=inputs.ss_spouse,
         ss_start=inputs.ss_start,
         tax_year=inputs.tax_year,
-        first_unlock_age=_first_unlock_age(inputs.buckets),
+        first_unlock_age=first_unlock_age(inputs.buckets),
         bands=bands,
         purchases=purchases,
         series=_series(result, tiers),

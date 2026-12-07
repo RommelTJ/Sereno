@@ -41,6 +41,8 @@ def test_startup_applies_migrations(monkeypatch, tmp_path):
         "0020_state_tax.sql",
         "0021_fund_entry_links.sql",
         "0022_category_modification.sql",
+        "0023_anchor_mode.sql",
+        "0024_bridge_guardrail.sql",
     ]
 
 

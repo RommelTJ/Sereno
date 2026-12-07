@@ -955,7 +955,7 @@ describe('Assumptions card', () => {
     render(<Settings />)
 
     const card = await screen.findByTestId('assumptions-card')
-    expect(within(card).getAllByText('—')).toHaveLength(8)
+    expect(within(card).getAllByText('—')).toHaveLength(11)
   })
 
   it('shows the drawdown start beside the guardrail knobs', async () => {
@@ -968,6 +968,78 @@ describe('Assumptions card', () => {
     const card = await screen.findByTestId('assumptions-card')
     expect(within(card).getByText('Drawdown start')).toBeInTheDocument()
     expect(within(card).getByText('2028-01-01')).toBeInTheDocument()
+  })
+
+  it('shows the anchor mode beside the guardrail knobs', async () => {
+    render(<Settings />)
+
+    const card = await screen.findByTestId('assumptions-card')
+    expect(within(card).getByText('Anchor')).toBeInTheDocument()
+    expect(within(card).getByText('Stamps at drawdown')).toBeInTheDocument()
+  })
+
+  it('shows a fixed anchor', async () => {
+    stubApi({
+      ...routes(),
+      '/api/spend-plan': { ...SPEND_PLAN, anchor_mode: 'fixed' },
+    })
+    render(<Settings />)
+
+    const card = await screen.findByTestId('assumptions-card')
+    expect(within(card).getByText('Fixed')).toBeInTheDocument()
+  })
+
+  it('prefills the anchor mode', async () => {
+    stubApi({
+      ...routes(),
+      '/api/spend-plan': { ...SPEND_PLAN, anchor_mode: 'fixed' },
+    })
+    render(<Settings />)
+
+    const card = await screen.findByTestId('assumptions-card')
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit' }))
+    expect(within(card).getByLabelText('Anchor')).toHaveValue('fixed')
+  })
+
+  it('shows the bridge floor and thresholds', async () => {
+    stubApi({
+      ...routes(),
+      '/api/spend-plan': { ...SPEND_PLAN, floor_annual: 30_000 },
+    })
+    render(<Settings />)
+
+    const card = await screen.findByTestId('assumptions-card')
+    expect(within(card).getByText('Floor')).toBeInTheDocument()
+    expect(within(card).getByText('$30,000.00 / yr')).toBeInTheDocument()
+    expect(within(card).getByText('Bridge thresholds')).toBeInTheDocument()
+    expect(
+      within(card).getByText('cut below 1.00× · raise above 1.50×'),
+    ).toBeInTheDocument()
+  })
+
+  it('says the mandatory envelopes stand in for a missing floor', async () => {
+    render(<Settings />)
+
+    const card = await screen.findByTestId('assumptions-card')
+    expect(within(card).getByText('mandatory envelopes')).toBeInTheDocument()
+  })
+
+  it('prefills the floor and bridge thresholds', async () => {
+    stubApi({
+      ...routes(),
+      '/api/spend-plan': {
+        ...SPEND_PLAN,
+        floor_annual: 30_000,
+        bridge_cut_coverage: 0.9,
+      },
+    })
+    render(<Settings />)
+
+    const card = await screen.findByTestId('assumptions-card')
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit' }))
+    expect(within(card).getByLabelText('Floor $ / yr')).toHaveValue('30000')
+    expect(within(card).getByLabelText('Bridge cut below ×')).toHaveValue('0.9')
+    expect(within(card).getByLabelText('Bridge raise above ×')).toHaveValue('1.5')
   })
 
   it('prefills the drawdown start date', async () => {
@@ -1351,6 +1423,9 @@ describe('Editing appends new config rows', () => {
       annual_target: 48_000,
       initial_rate: 0.0294,
       guardrail_band: 0.2,
+      anchor_mode: 'stamp_at_drawdown',
+      bridge_raise_coverage: 1.5,
+      bridge_cut_coverage: 1,
     })
     expect(postCalls(fetchMock, '/api/assumptions')).toHaveLength(0)
   })
@@ -1380,6 +1455,9 @@ describe('Editing appends new config rows', () => {
       annual_target: 45_000,
       initial_rate: 0.032,
       guardrail_band: 0.2,
+      anchor_mode: 'stamp_at_drawdown',
+      bridge_raise_coverage: 1.5,
+      bridge_cut_coverage: 1,
     })
     expect(postCalls(fetchMock, '/api/assumptions')).toHaveLength(0)
   })
@@ -1409,6 +1487,9 @@ describe('Editing appends new config rows', () => {
       annual_target: 45_000,
       initial_rate: 0.0294,
       guardrail_band: 0.25,
+      anchor_mode: 'stamp_at_drawdown',
+      bridge_raise_coverage: 1.5,
+      bridge_cut_coverage: 1,
     })
   })
 
@@ -1437,9 +1518,201 @@ describe('Editing appends new config rows', () => {
       annual_target: 45_000,
       initial_rate: 0.0294,
       guardrail_band: 0.2,
+      anchor_mode: 'stamp_at_drawdown',
+      bridge_raise_coverage: 1.5,
+      bridge_cut_coverage: 1,
       drawdown_start: '2028-01-01',
     })
     expect(postCalls(fetchMock, '/api/assumptions')).toHaveLength(0)
+  })
+
+  it('saves a fixed anchor on a new spend-plan row', async () => {
+    const r: Record<string, unknown> = {
+      ...routes(),
+      'POST /api/spend-plan': { ...SPEND_PLAN, id: 2, anchor_mode: 'fixed' },
+    }
+    const fetchMock = stubApi(r)
+    render(<Settings />)
+    const card = await screen.findByTestId('assumptions-card')
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit' }))
+    fireEvent.change(within(card).getByLabelText('Anchor'), {
+      target: { value: 'fixed' },
+    })
+    r['/api/spend-plan'] = { ...SPEND_PLAN, id: 2, anchor_mode: 'fixed' }
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Save' }))
+
+    // The open select also holds a "Fixed" option, so wait for the
+    // summary to come back before reading the saved mode.
+    await within(card).findByRole('button', { name: 'Edit' })
+    expect(within(card).getByText('Fixed')).toBeInTheDocument()
+    const body = JSON.parse(
+      postCalls(fetchMock, '/api/spend-plan')[0][1]?.body as string,
+    )
+    expect(body).toEqual({
+      effective_date: todayIso(),
+      annual_target: 45_000,
+      initial_rate: 0.0294,
+      guardrail_band: 0.2,
+      anchor_mode: 'fixed',
+      bridge_raise_coverage: 1.5,
+      bridge_cut_coverage: 1,
+    })
+    expect(postCalls(fetchMock, '/api/assumptions')).toHaveLength(0)
+  })
+
+  it('carries a stored anchor mode through an unrelated edit', async () => {
+    // The payload is a full spend-plan row, so a save that never
+    // touched the mode must not fall back to stamping at drawdown.
+    const stored = { ...SPEND_PLAN, anchor_mode: 'fixed' }
+    const r: Record<string, unknown> = {
+      ...routes(),
+      '/api/spend-plan': stored,
+      'POST /api/spend-plan': { ...stored, id: 2, annual_target: 48_000 },
+    }
+    const fetchMock = stubApi(r)
+    render(<Settings />)
+    const card = await screen.findByTestId('assumptions-card')
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit' }))
+    fireEvent.change(within(card).getByLabelText('Spend $ / yr'), {
+      target: { value: '48,000' },
+    })
+    r['/api/spend-plan'] = { ...stored, id: 2, annual_target: 48_000 }
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Save' }))
+
+    expect(await within(card).findByText('$48,000.00 / yr')).toBeInTheDocument()
+    const body = JSON.parse(
+      postCalls(fetchMock, '/api/spend-plan')[0][1]?.body as string,
+    )
+    expect(body).toEqual({
+      effective_date: todayIso(),
+      annual_target: 48_000,
+      initial_rate: 0.0294,
+      guardrail_band: 0.2,
+      anchor_mode: 'fixed',
+      bridge_raise_coverage: 1.5,
+      bridge_cut_coverage: 1,
+    })
+  })
+
+  it('saves an edited floor and bridge thresholds on a new spend-plan row', async () => {
+    const saved = {
+      ...SPEND_PLAN,
+      id: 2,
+      floor_annual: 30_000,
+      bridge_raise_coverage: 1.4,
+      bridge_cut_coverage: 0.9,
+    }
+    const r: Record<string, unknown> = { ...routes(), 'POST /api/spend-plan': saved }
+    const fetchMock = stubApi(r)
+    render(<Settings />)
+    const card = await screen.findByTestId('assumptions-card')
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit' }))
+    fireEvent.change(within(card).getByLabelText('Floor $ / yr'), {
+      target: { value: '30,000' },
+    })
+    fireEvent.change(within(card).getByLabelText('Bridge cut below ×'), {
+      target: { value: '0.9' },
+    })
+    fireEvent.change(within(card).getByLabelText('Bridge raise above ×'), {
+      target: { value: '1.4' },
+    })
+    r['/api/spend-plan'] = saved
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Save' }))
+
+    expect(
+      await within(card).findByText('cut below 0.90× · raise above 1.40×'),
+    ).toBeInTheDocument()
+    const body = JSON.parse(
+      postCalls(fetchMock, '/api/spend-plan')[0][1]?.body as string,
+    )
+    expect(body).toEqual({
+      effective_date: todayIso(),
+      annual_target: 45_000,
+      initial_rate: 0.0294,
+      guardrail_band: 0.2,
+      anchor_mode: 'stamp_at_drawdown',
+      floor_annual: 30_000,
+      bridge_raise_coverage: 1.4,
+      bridge_cut_coverage: 0.9,
+    })
+    expect(postCalls(fetchMock, '/api/assumptions')).toHaveLength(0)
+  })
+
+  it('carries the stored floor and thresholds through an unrelated edit', async () => {
+    // The payload is a full spend-plan row, so a save that never
+    // touched the bridge settings must not reset them to defaults.
+    const stored = {
+      ...SPEND_PLAN,
+      floor_annual: 30_000,
+      bridge_raise_coverage: 1.4,
+      bridge_cut_coverage: 0.9,
+    }
+    const r: Record<string, unknown> = {
+      ...routes(),
+      '/api/spend-plan': stored,
+      'POST /api/spend-plan': { ...stored, id: 2, annual_target: 48_000 },
+    }
+    const fetchMock = stubApi(r)
+    render(<Settings />)
+    const card = await screen.findByTestId('assumptions-card')
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit' }))
+    fireEvent.change(within(card).getByLabelText('Spend $ / yr'), {
+      target: { value: '48,000' },
+    })
+    r['/api/spend-plan'] = { ...stored, id: 2, annual_target: 48_000 }
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Save' }))
+
+    expect(await within(card).findByText('$48,000.00 / yr')).toBeInTheDocument()
+    const body = JSON.parse(
+      postCalls(fetchMock, '/api/spend-plan')[0][1]?.body as string,
+    )
+    expect(body).toEqual({
+      effective_date: todayIso(),
+      annual_target: 48_000,
+      initial_rate: 0.0294,
+      guardrail_band: 0.2,
+      anchor_mode: 'stamp_at_drawdown',
+      floor_annual: 30_000,
+      bridge_raise_coverage: 1.4,
+      bridge_cut_coverage: 0.9,
+    })
+  })
+
+  it('clears the floor when its field is blanked', async () => {
+    const stored = { ...SPEND_PLAN, floor_annual: 30_000 }
+    const r: Record<string, unknown> = {
+      ...routes(),
+      '/api/spend-plan': stored,
+      'POST /api/spend-plan': { ...SPEND_PLAN, id: 2 },
+    }
+    const fetchMock = stubApi(r)
+    render(<Settings />)
+    const card = await screen.findByTestId('assumptions-card')
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit' }))
+    fireEvent.change(within(card).getByLabelText('Floor $ / yr'), {
+      target: { value: '' },
+    })
+    r['/api/spend-plan'] = { ...SPEND_PLAN, id: 2 }
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Save' }))
+
+    expect(await within(card).findByText('mandatory envelopes')).toBeInTheDocument()
+    const body = JSON.parse(
+      postCalls(fetchMock, '/api/spend-plan')[0][1]?.body as string,
+    )
+    expect(body).toEqual({
+      effective_date: todayIso(),
+      annual_target: 45_000,
+      initial_rate: 0.0294,
+      guardrail_band: 0.2,
+      anchor_mode: 'stamp_at_drawdown',
+      bridge_raise_coverage: 1.5,
+      bridge_cut_coverage: 1,
+    })
   })
 
   it('carries a stored drawdown start through an unrelated edit', async () => {
@@ -1471,6 +1744,9 @@ describe('Editing appends new config rows', () => {
       annual_target: 48_000,
       initial_rate: 0.0294,
       guardrail_band: 0.2,
+      anchor_mode: 'stamp_at_drawdown',
+      bridge_raise_coverage: 1.5,
+      bridge_cut_coverage: 1,
       drawdown_start: '2028-01-01',
     })
   })
@@ -1502,6 +1778,9 @@ describe('Editing appends new config rows', () => {
       annual_target: 45_000,
       initial_rate: 0.0294,
       guardrail_band: 0.2,
+      anchor_mode: 'stamp_at_drawdown',
+      bridge_raise_coverage: 1.5,
+      bridge_cut_coverage: 1,
     })
   })
 
@@ -1531,6 +1810,9 @@ describe('Editing appends new config rows', () => {
       effective_date: todayIso(),
       annual_target: 45_000,
       guardrail_band: 0.2,
+      anchor_mode: 'stamp_at_drawdown',
+      bridge_raise_coverage: 1.5,
+      bridge_cut_coverage: 1,
     })
   })
 

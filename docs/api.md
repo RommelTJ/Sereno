@@ -481,7 +481,19 @@ The config slice (the one input source for the Plan engines):
   every raise, cut, and revised estimate stays queryable history. The
   spend plan also carries an optional `drawdown_start` — the date real
   drawdown begins, set once and usually staged ahead, which gates the
-  guardrails' readiness-vs-live status and the initial-rate stamp.
+  guardrails' readiness-vs-live status and the initial-rate stamp —
+  and an `anchor_mode` that says whether that stamp happens at all:
+  `stamp_at_drawdown` (the default, and what every plan saved before
+  the field existed reads as) or `fixed`, which keeps the entered
+  `initial_rate` for good. The bridge guardrail's settings ride on the
+  same row: `floor_annual`, the spending the household cannot go below
+  (optional — null means the mandatory envelopes' planned amounts × 12
+  stand in), and the two coverage thresholds `bridge_cut_coverage`
+  (default 1.00) and `bridge_raise_coverage` (default 1.50). All three
+  must be positive and the cut threshold may not exceed the raise
+  threshold; anything else is a 422 that writes nothing. A POST is a
+  whole row: a field left out takes its default, so a client revising
+  one value resends the rest.
 - `POST /api/tax-params` — loads a new tax year (a duplicate year is a
   409). `PUT /api/tax-params/{year}` revises that year in place —
   `tax_param` is keyed by year, the one config table that replaces
@@ -561,8 +573,63 @@ The guardrails slice (the first Plan engine):
   `initial_rate` is the actual rate *as of that date* — deterministic
   however late the server first looks, effective the day it lands so
   it out-resolves the row that scheduled it, exactly once, with a
-  later hand revision always winning. `null` until a spend plan with
-  an initial rate and at least one balance month exist.
+  later hand revision always winning. The stamp copies every other
+  setting from the row it replaces, so it moves the anchor and nothing
+  else. It also forgives the run-up to drawdown: a portfolio that fell
+  on the way there recentres the band on the worse rate (a 4% anchor
+  stamped at 6% reads `hold` anywhere from 4.8% to 7.2%). A plan whose
+  `anchor_mode` is `fixed` therefore never stamps — the entered rate
+  is the anchor for good. Either way the response says where the
+  anchor came from: `anchor_mode`, `entered_rate` (the hand-set rate)
+  and `stamped_rate` (the rate a stamp put in force, null unless a
+  stamp is the row in force), beside `initial_rate`, the one the band
+  is centred on. `null` until a spend plan with an initial rate and at
+  least one balance month exist.
+
+  The response's `bridge` block is a second guardrail, for the
+  question the rate cannot answer before the retirement accounts
+  unlock: does the money reachable today last until they do? The rate's
+  denominator counts locked money, so a plan can read `hold` while its
+  accessible share is on course to empty before the gate opens.
+  `accessible` is the opposite of `investable` on both counts: it
+  leaves out every account with an `access_age`, and it counts cash —
+  active asset accounts of kind `cash` or `cash_plus` — beside the
+  ungated withdrawal tiers, each account at its newest balance. The
+  bridge is a liquidity measure, so the earmarked cash that
+  `investable` excludes belongs here. `first_unlock_age` is the
+  forecast's own (the earliest gate on the caller's age axis), and
+  `unlock_year` is the calendar year the forecast first draws that
+  bucket; `years_to_unlock` counts the years before it, the current
+  one by its months not yet complete. `need` is the spending due over
+  those years at zero real growth: each year takes its amount from the
+  saved spend bands, falling back to `annual_target`, so a cost the
+  schedule dates into the future is counted now instead of once it has
+  been paid for a year; the current year is prorated by its remaining
+  months, so the need shrinks month by month instead of dropping a
+  year's spending every 1 January. Income is deliberately not netted
+  off, the stance the rate takes on funding source. `coverage` is
+  `accessible ÷ need`. It is also reported at the floor — `floor` is
+  the plan's `floor_annual`, or the mandatory envelopes' planned
+  amounts × 12 when none was entered, `floor_source` (`plan` /
+  `mandatory`) says which, and `floor_need` and `floor_coverage` are
+  the same measure at that flat level; all null when there is no
+  floor. `zone` is `cut` below the plan's `cut_coverage`, `raise`
+  above its `raise_coverage`, `hold` between (on a threshold holds),
+  and `floor_short` whenever `accessible` is under `floor_need` — a
+  fourth state, because a spending cut no longer fixes that and income
+  or an early-access method is the only lever left. `raise_trigger`,
+  `cut_trigger` and `floor_trigger` are the accessible-asset levels
+  where the zone flips, and `trigger_year` names the only year they
+  hold for: the need falls every year as the unlock approaches, so a
+  trigger is never a permanent safe level. `?spend=` reads here as it
+  does in the forecast — live at this overall level — scaling every
+  banded year by `spend ÷ annual_target`; the floor does not move.
+  `bridge` is null when no account is gated, once the first gate has
+  opened, and while no spending is due before it. `binding` names
+  whichever guardrail reads stricter (`rate` or `bridge`, with
+  `floor_short` over `cut` over `hold` over `raise`), and is null when
+  they agree or there is no bridge — room to raise on one measure is
+  not room to raise.
 
 The sourcing slice (the second Plan engine):
 

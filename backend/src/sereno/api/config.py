@@ -9,10 +9,10 @@ tax_year instead, so its GET returns every year.
 import json
 import sqlite3
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
 
 from sereno.db.connection import get_db
 
@@ -32,6 +32,13 @@ class Assumption(BaseModel):
     staking_yield_pct: float | None
 
 
+# How the Guyton-Klinger anchor behaves once drawdown begins: fixed keeps
+# the entered initial_rate for good; stamp_at_drawdown replaces it with
+# the actual rate as of drawdown_start, the first time guardrails are
+# read on or after that date.
+AnchorMode = Literal["fixed", "stamp_at_drawdown"]
+
+
 class SpendPlan(BaseModel):
     id: int
     effective_date: date
@@ -41,6 +48,13 @@ class SpendPlan(BaseModel):
     # The effective-dated moment real drawdown begins, set once — staged
     # ahead of the date; NULL means drawdown has not been scheduled.
     drawdown_start: date | None
+    anchor_mode: AnchorMode
+    # The bridge guardrail's settings: the annual spending the household
+    # cannot go below (null = the mandatory envelopes stand in), and the
+    # accessible ÷ need levels above and below which its zone flips.
+    floor_annual: float | None
+    bridge_raise_coverage: float
+    bridge_cut_coverage: float
 
 
 class SocialSecurity(BaseModel):
@@ -65,6 +79,16 @@ class SpendPlanCreate(BaseModel):
     initial_rate: float | None = None
     guardrail_band: float = 0.20
     drawdown_start: date | None = None
+    anchor_mode: AnchorMode = "stamp_at_drawdown"
+    floor_annual: float | None = Field(default=None, gt=0)
+    bridge_raise_coverage: float = Field(default=1.5, gt=0)
+    bridge_cut_coverage: float = Field(default=1.0, gt=0)
+
+    @model_validator(mode="after")
+    def _thresholds_leave_a_hold_zone(self) -> Self:
+        if self.bridge_cut_coverage > self.bridge_raise_coverage:
+            raise ValueError("bridge_cut_coverage cannot exceed bridge_raise_coverage")
+        return self
 
 
 class SocialSecurityCreate(BaseModel):
@@ -132,6 +156,11 @@ _SOCIAL_SECURITY_QUERY = (
     " WHERE rn = 1 ORDER BY person = 'you' DESC"
 )
 
+_SPEND_PLAN_COLUMNS = (
+    "id, effective_date, annual_target, initial_rate, guardrail_band, drawdown_start,"
+    " anchor_mode, floor_annual, bridge_raise_coverage, bridge_cut_coverage"
+)
+
 _TAX_PARAM_COLUMNS = (
     "tax_year, filing_status, ltcg_0_ceiling, ltcg_15_ceiling, niit_rate,"
     " niit_threshold, state_treatment, std_deduction, ordinary_brackets,"
@@ -174,11 +203,7 @@ def get_assumptions(db: Db) -> Assumption | None:
 
 @router.get("/spend-plan")
 def get_spend_plan(db: Db) -> SpendPlan | None:
-    row = effective_row(
-        db,
-        "spend_plan",
-        "id, effective_date, annual_target, initial_rate, guardrail_band, drawdown_start",
-    )
+    row = effective_row(db, "spend_plan", _SPEND_PLAN_COLUMNS)
     return SpendPlan(**dict(row)) if row else None
 
 
@@ -220,21 +245,25 @@ def create_assumption(assumption: AssumptionCreate, db: Db) -> Assumption:
 @router.post("/spend-plan", status_code=201)
 def create_spend_plan(plan: SpendPlanCreate, db: Db) -> SpendPlan:
     cursor = db.execute(
-        "INSERT INTO spend_plan"
-        " (effective_date, annual_target, initial_rate, guardrail_band, drawdown_start)"
-        " VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO spend_plan (effective_date, annual_target, initial_rate,"
+        " guardrail_band, drawdown_start, anchor_mode, floor_annual,"
+        " bridge_raise_coverage, bridge_cut_coverage)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             plan.effective_date.isoformat(),
             plan.annual_target,
             plan.initial_rate,
             plan.guardrail_band,
             plan.drawdown_start.isoformat() if plan.drawdown_start else None,
+            plan.anchor_mode,
+            plan.floor_annual,
+            plan.bridge_raise_coverage,
+            plan.bridge_cut_coverage,
         ),
     )
     db.commit()
     row = db.execute(
-        "SELECT id, effective_date, annual_target, initial_rate, guardrail_band, drawdown_start"
-        " FROM spend_plan WHERE id = ?",
+        f"SELECT {_SPEND_PLAN_COLUMNS} FROM spend_plan WHERE id = ?",
         (cursor.lastrowid,),
     ).fetchone()
     return SpendPlan(**dict(row))

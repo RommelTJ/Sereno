@@ -4,6 +4,56 @@ Newest first. Each entry says what changed and why it was worth
 changing; the version it names is the one in the README header and
 in `GET /api/health`.
 
+v3.30.0 — Guardrails gain a second, bridge guardrail, and the anchor
+can stay where it was entered. The rate guardrail asks whether total
+spending is sustainable against the investable portfolio, but for an
+early retiree that is the second question. The first is whether the
+money reachable today lasts until the retirement accounts unlock, and
+the rate could not see it: its denominator counts locked money, so a
+plan could read `hold` while its accessible share was on course to
+empty before the gate opened, and its numerator looks backward, so a
+cost the spend bands date into the future stayed invisible until it
+had been paid for a year. `GET /api/guardrails` now carries a `bridge`
+block, null when no account is gated or the first gate has opened.
+`accessible` is every ungated withdrawal tier plus cash (accounts of
+kind `cash` or `cash_plus`), each at its newest balance — the cash
+`investable` leaves out on purpose counts here, since the bridge is a
+liquidity measure. `need` is the spending due from now through the
+last year before the unlock, on the forecast's year axis, at zero real
+growth: each year takes its amount from the saved spend bands, falling
+back to `annual_target`, and the current year counts only its months
+not yet complete. `coverage` is `accessible ÷ need`, reported at the
+plan and at a floor — the plan's new `floor_annual`, or the mandatory
+envelopes' planned amounts × 12 when none is entered. The zone is
+`raise`, `hold`, or `cut` against two new plan thresholds
+(`bridge_raise_coverage` 1.50 and `bridge_cut_coverage` 1.00 by
+default), plus `floor_short` when even the floor is not covered: a
+spending cut no longer fixes that, and income or an early-access
+method is the only lever. With made-up numbers, $850,000.00 reachable
+against 9.25 years of a $70,000.00 plan covers the bridge 1.31×, which
+holds; the same assets against a $100,000.00 plan cover it 0.92×,
+which cuts. The trigger amounts name the accessible-asset level where
+each zone flips and carry `trigger_year`, because the need falls every
+year and a trigger is never a permanent safe level. `?spend=` scales
+the banded years as it does in the forecast, and `binding` names
+whichever guardrail reads stricter. The Guardrails screen shows the
+bridge in its own card under the rate, with its triggers, the
+this-year-only note, and a Binding badge on the stricter of the two;
+the Dashboard's Spend guardrail card shows the worse zone. Separately,
+the spend plan gains `anchor_mode`. Since v3.6.0 the first read on or
+after `drawdown_start` has replaced `initial_rate` with the actual
+rate as of that date, which forgives the run-up to drawdown: a 4%
+anchor stamped at 6% reads `hold` anywhere from 4.8% to 7.2%. `fixed`
+keeps the entered rate for good; `stamp_at_drawdown` keeps the stamp,
+and the response now reports `entered_rate` and `stamped_rate` beside
+`initial_rate` so a stamp that loosened the band is visible. The
+Assumptions card sets the mode, the floor, and both thresholds, and
+every save carries them forward; the stamp copies them onto its row
+too, where it used to write only the columns it knew. Existing plans
+keep `stamp_at_drawdown`, no floor, and the default thresholds, so
+nothing changes until they are set. Migrations `0023_anchor_mode` and
+`0024_bridge_guardrail` add the four `spend_plan` columns (issue #230).
+
 v3.29.2 — Changing or pausing a fund plan no longer misprices the
 months still due. The monthly catch-up is lazy and reads the fund's
 plan each time it runs, so `PUT /api/funds/{id}` writing a new

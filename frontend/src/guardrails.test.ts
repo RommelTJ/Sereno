@@ -6,7 +6,10 @@
 
 import { describe, expect, it } from 'vitest'
 import {
+  anchorCopy,
+  bridgeZoneCopy,
   drawdownStatus,
+  formatCoverage,
   formatRate,
   isReadiness,
   markerLeftPct,
@@ -159,5 +162,85 @@ describe('zoneCopy', () => {
       message: 'Hold steady — keep spending $45,000.00',
       sub: "You're inside both guardrails. No change recommended.",
     })
+  })
+})
+
+describe('anchorCopy', () => {
+  const anchor = {
+    initial_rate: 0.0294,
+    anchor_mode: 'stamp_at_drawdown' as const,
+    entered_rate: 0.0294,
+    stamped_rate: null,
+  }
+
+  it('names a fixed anchor', () => {
+    expect(anchorCopy({ ...anchor, anchor_mode: 'fixed' })).toBe(
+      'Anchor 2.94% · fixed',
+    )
+  })
+
+  it('names an anchor still waiting for its stamp', () => {
+    expect(anchorCopy(anchor)).toBe('Anchor 2.94% · stamps at drawdown')
+  })
+
+  it('shows the entered rate beside a stamp, so a loosened band is visible', () => {
+    expect(
+      anchorCopy({
+        ...anchor,
+        initial_rate: 0.024,
+        entered_rate: 0.05,
+        stamped_rate: 0.024,
+      }),
+    ).toBe('Anchor 2.40% stamped at drawdown · entered 5.00%')
+  })
+
+  it('names a stamp that had no entered rate behind it', () => {
+    expect(
+      anchorCopy({
+        ...anchor,
+        initial_rate: 0.024,
+        entered_rate: null,
+        stamped_rate: 0.024,
+      }),
+    ).toBe('Anchor 2.40% stamped at drawdown')
+  })
+})
+
+describe('formatCoverage', () => {
+  it('shows a multiple at two decimals', () => {
+    expect(formatCoverage(1.31274)).toBe('1.31×')
+  })
+
+  it('keeps trailing zeros so a threshold reads as one', () => {
+    expect(formatCoverage(1)).toBe('1.00×')
+  })
+})
+
+describe('bridgeZoneCopy', () => {
+  it('floor_short: a cut no longer fixes it', () => {
+    const copy = bridgeZoneCopy('floor_short')
+    expect(copy.status).toBe('Floor not covered')
+    expect(copy.message).toBe('Even floor spending is not covered')
+    expect(copy.sub).toMatch(/cut no longer fixes/)
+    expect(copy.sub).toMatch(/income or an early-access method/)
+  })
+
+  it('cut: the plan is not covered to the unlock', () => {
+    const copy = bridgeZoneCopy('cut')
+    expect(copy.status).toBe('Cut ~10%')
+    expect(copy.message).toBe('Trim spending ~10%')
+    expect(copy.sub).toMatch(/below the cut threshold/)
+  })
+
+  it('hold: the bridge is covered', () => {
+    const copy = bridgeZoneCopy('hold')
+    expect(copy.status).toBe('Hold steady')
+    expect(copy.message).toBe('The bridge is covered')
+  })
+
+  it('raise: covered with room', () => {
+    const copy = bridgeZoneCopy('raise')
+    expect(copy.status).toBe('Room to raise')
+    expect(copy.message).toBe('The bridge has room to raise ~10%')
   })
 })

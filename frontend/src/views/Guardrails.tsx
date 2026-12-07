@@ -1,11 +1,21 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import type { Account, Guardrails as GuardrailsData } from '../api.ts'
+import type {
+  Account,
+  Bridge as BridgeData,
+  Guardrails as GuardrailsData,
+} from '../api.ts'
 import { fetchAccounts, fetchGuardrails } from '../api.ts'
 import {
+  anchorCopy,
+  bridgeHorizon,
+  bridgeZoneCopy,
   drawdownStatus,
+  floorSourceCopy,
+  formatCoverage,
   formatRate,
   hasInvestableAccount,
+  isBridgeShort,
   markerLeftPct,
   sliderBounds,
   spendBasisCopy,
@@ -52,6 +62,119 @@ function Band({ guardrails }: { guardrails: GuardrailsData }) {
         <span>upper guardrail {formatRate(guardrails.upper)}</span>
         <span>lower guardrail {formatRate(guardrails.lower)}</span>
       </div>
+    </div>
+  )
+}
+
+// Marks whichever guardrail reads stricter — the one a decision has to
+// respect when the two disagree.
+function BindingBadge() {
+  return (
+    <span className="mb-1.5 inline-block rounded-full border border-current px-2 py-[1px] text-[10.5px] font-semibold tracking-[0.6px] text-muted uppercase">
+      Binding
+    </span>
+  )
+}
+
+function Bridge({ bridge, binding }: { bridge: BridgeData; binding: boolean }) {
+  const short = isBridgeShort(bridge.zone)
+  const copy = bridgeZoneCopy(bridge.zone)
+  return (
+    <div
+      data-testid="guardrails-bridge"
+      className="mt-5 rounded-card border border-card-border bg-card p-[26px]"
+    >
+      <p className="text-[13px] font-bold">
+        Bridge to age {bridge.first_unlock_age}
+      </p>
+      <p className="mt-0.5 text-[11.5px] text-muted-2">
+        Does the money reachable today last until the locked accounts open?
+      </p>
+
+      <div className="mt-4 flex flex-wrap gap-6">
+        <Kpi label="Accessible assets">
+          <p className="num text-[26px] font-extrabold">
+            {formatUsd(bridge.accessible)}
+          </p>
+          <p className="text-[10.5px] text-muted-2">ungated accounts plus cash</p>
+        </Kpi>
+        <Kpi label="Due before unlock">
+          <p
+            data-testid="guardrails-bridge-need"
+            className="num text-[26px] font-extrabold"
+          >
+            {formatUsd(bridge.need)}
+          </p>
+          <p className="text-[10.5px] text-muted-2">{bridgeHorizon(bridge)}</p>
+        </Kpi>
+        <Kpi label="Coverage">
+          <p
+            data-testid="guardrails-bridge-coverage"
+            className={`num text-[26px] font-extrabold ${short ? 'text-red' : 'text-accent'}`}
+          >
+            {formatCoverage(bridge.coverage)}
+          </p>
+          {bridge.floor_coverage != null && (
+            <p className="text-[10.5px] text-muted-2">
+              floor {formatCoverage(bridge.floor_coverage)}
+            </p>
+          )}
+        </Kpi>
+      </div>
+
+      <div
+        data-testid="guardrails-bridge-banner"
+        className={`mt-[22px] rounded-[13px] border p-[18px] ${
+          short ? 'border-red bg-red-soft' : 'border-accent bg-green-soft'
+        }`}
+      >
+        {binding && <BindingBadge />}
+        <p className={`text-lg font-extrabold ${short ? 'text-red' : 'text-accent'}`}>
+          {copy.message}
+        </p>
+        <p className="mt-[5px] text-[12.5px] text-muted">{copy.sub}</p>
+      </div>
+
+      <div className="mt-[18px] grid grid-cols-1 gap-3.5 text-[12.5px] sm:grid-cols-2">
+        <div
+          data-testid="guardrails-bridge-raise-trigger"
+          className="rounded-[11px] bg-amber-soft p-[13px]"
+        >
+          <b>Raise trigger</b>
+          <br />
+          If accessible assets rise to{' '}
+          <b className="num">{formatUsd(bridge.raise_trigger)}</b> (
+          {formatCoverage(bridge.raise_coverage)}) → room to raise ~10%.
+        </div>
+        <div
+          data-testid="guardrails-bridge-cut-trigger"
+          className="rounded-[11px] bg-red-soft-2 p-[13px]"
+        >
+          <b>Cut trigger</b>
+          <br />
+          If accessible assets fall to{' '}
+          <b className="num">{formatUsd(bridge.cut_trigger)}</b> (
+          {formatCoverage(bridge.cut_coverage)}) → cut spend ~10%.
+        </div>
+        {bridge.floor_trigger != null && bridge.floor != null && (
+          <div
+            data-testid="guardrails-bridge-floor-trigger"
+            className="rounded-[11px] bg-red-soft-2 p-[13px] sm:col-span-2"
+          >
+            <b>Floor</b>
+            <br />
+            Below <b className="num">{formatUsd(bridge.floor_trigger)}</b> even
+            floor spending — {formatUsd(bridge.floor)}/yr,{' '}
+            {floorSourceCopy(bridge.floor_source)} — is not covered, and a cut
+            no longer fixes it.
+          </div>
+        )}
+      </div>
+      <p className="mt-3 text-[11.5px] text-muted-2">
+        These levels are for {bridge.trigger_year} only. The spending still
+        due falls every year as the unlock approaches, so they are not
+        permanent safe levels.
+      </p>
     </div>
   )
 }
@@ -137,6 +260,7 @@ function Guardrails() {
           </Kpi>
           <div className="ml-auto self-center text-right text-[11.5px] text-muted-2">
             <p>Guyton-Klinger ±{Math.round(guardrails.band * 100)}%</p>
+            <p>{anchorCopy(guardrails)}</p>
             <p>4% ceiling {formatUsd(guardrails.four_percent_spend)}</p>
             <p>{drawdownStatus(guardrails.drawdown_start, todayIso())}</p>
           </div>
@@ -150,6 +274,7 @@ function Guardrails() {
             cut ? 'border-red bg-red-soft' : 'border-accent bg-green-soft'
           }`}
         >
+          {guardrails.binding === 'rate' && <BindingBadge />}
           <p className={`text-lg font-extrabold ${cut ? 'text-red' : 'text-accent'}`}>
             {copy.message}
           </p>
@@ -198,6 +323,13 @@ function Guardrails() {
           </div>
         </div>
       </div>
+
+      {guardrails.bridge && (
+        <Bridge
+          bridge={guardrails.bridge}
+          binding={guardrails.binding === 'bridge'}
+        />
+      )}
     </div>
   )
 }

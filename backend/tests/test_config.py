@@ -185,6 +185,10 @@ class TestGetSpendPlan:
             "initial_rate": 0.0294,
             "guardrail_band": 0.2,
             "drawdown_start": None,
+            "anchor_mode": "stamp_at_drawdown",
+            "floor_annual": None,
+            "bridge_raise_coverage": 1.5,
+            "bridge_cut_coverage": 1.0,
         }
 
     def test_a_future_dated_row_does_not_win_yet(self, client):
@@ -358,6 +362,100 @@ class TestPostSpendPlan:
         )
         assert response.status_code == 201
         assert response.json()["drawdown_start"] is None
+
+    def test_stores_a_fixed_anchor_mode(self, client):
+        # fixed keeps the entered initial_rate for good, where
+        # stamp_at_drawdown re-stamps it from actuals at drawdown_start.
+        response = client.post(
+            "/api/spend-plan",
+            json={
+                "effective_date": TODAY.isoformat(),
+                "annual_target": 48000,
+                "initial_rate": 0.04,
+                "anchor_mode": "fixed",
+            },
+        )
+        assert response.status_code == 201
+        assert response.json()["anchor_mode"] == "fixed"
+        assert client.get("/api/spend-plan").json()["anchor_mode"] == "fixed"
+
+    def test_an_omitted_anchor_mode_stamps_at_drawdown(self, client):
+        response = client.post(
+            "/api/spend-plan",
+            json={"effective_date": TODAY.isoformat(), "annual_target": 48000},
+        )
+        assert response.status_code == 201
+        assert response.json()["anchor_mode"] == "stamp_at_drawdown"
+
+    def test_stores_the_floor_and_bridge_thresholds(self, client):
+        # The bridge guardrail's settings ride on the plan, effective-
+        # dated like the band: the floor below which a spending cut no
+        # longer fixes the bridge, and the coverage levels that flip
+        # its zone.
+        response = client.post(
+            "/api/spend-plan",
+            json={
+                "effective_date": TODAY.isoformat(),
+                "annual_target": 48000,
+                "floor_annual": 30000,
+                "bridge_raise_coverage": 1.4,
+                "bridge_cut_coverage": 0.9,
+            },
+        )
+        assert response.status_code == 201
+        created = response.json()
+        assert created["floor_annual"] == 30000
+        assert created["bridge_raise_coverage"] == 1.4
+        assert created["bridge_cut_coverage"] == 0.9
+        assert client.get("/api/spend-plan").json() == created
+
+    def test_omitted_bridge_settings_take_the_defaults(self, client):
+        response = client.post(
+            "/api/spend-plan",
+            json={"effective_date": TODAY.isoformat(), "annual_target": 48000},
+        )
+        assert response.status_code == 201
+        created = response.json()
+        assert created["floor_annual"] is None
+        assert created["bridge_raise_coverage"] == 1.5
+        assert created["bridge_cut_coverage"] == 1.0
+
+    def test_rejects_a_cut_threshold_above_the_raise_threshold(self, client):
+        # Inverted thresholds leave no hold zone to read.
+        response = client.post(
+            "/api/spend-plan",
+            json={
+                "effective_date": TODAY.isoformat(),
+                "annual_target": 48000,
+                "bridge_raise_coverage": 1.0,
+                "bridge_cut_coverage": 1.2,
+            },
+        )
+        assert response.status_code == 422
+        assert count_rows("spend_plan") == 0
+
+    @pytest.mark.parametrize(
+        "field", ["floor_annual", "bridge_raise_coverage", "bridge_cut_coverage"]
+    )
+    def test_rejects_a_bridge_setting_that_is_not_positive(self, client, field):
+        response = client.post(
+            "/api/spend-plan",
+            json={"effective_date": TODAY.isoformat(), "annual_target": 48000, field: 0},
+        )
+        assert response.status_code == 422
+        assert count_rows("spend_plan") == 0
+
+    def test_rejects_an_unknown_anchor_mode(self, client):
+        response = client.post(
+            "/api/spend-plan",
+            json={
+                "effective_date": TODAY.isoformat(),
+                "annual_target": 48000,
+                "anchor_mode": "floating",
+            },
+        )
+        assert response.status_code == 422
+        assert count_rows("spend_plan") == 0
 
 
 class TestPostSocialSecurity:

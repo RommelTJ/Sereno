@@ -1,6 +1,6 @@
 # Sereno
 
-**v3.29.2**
+**v3.30.0**
 
 A private, LAN-only personal finance tracker for two people. No auth, no cloud, no bank
 integrations — just a calm, queryable picture of your money: net worth month over month,
@@ -46,7 +46,15 @@ whole thing in plain SQL.
   until then, labeled), with a live spend slider and explicit raise/cut trigger
   portfolios. A drawdown-start date turns the zone from a readiness check into
   a live control and stamps the anchor rate from actuals the moment real
-  drawdown begins.
+  drawdown begins — or, with the anchor set to fixed, leaves the entered rate
+  in place so a fall on the way to drawdown is not forgiven. A second, bridge
+  guardrail asks the question an early retiree meets first: do the assets
+  reachable today — every ungated account plus cash — cover the spending due
+  before the first locked account opens? It sums that spending from the spend
+  schedule at zero growth, reports coverage at the plan and at a spending
+  floor, and names the accessible-asset level where each zone flips, for the
+  current year only. Whichever guardrail reads stricter is called out, and the
+  Dashboard card shows the worse of the two.
 - **Withdrawal sourcing** — a tax-aware sequencing waterfall: fill the spending gap by
   selling ETH to exhaustion first — free of federal tax inside the 0%
   long-term-capital-gains headroom, then at 15% on the gain, measured against

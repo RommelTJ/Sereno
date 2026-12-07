@@ -1,5 +1,7 @@
 // Pure derivations for the Settings & data view.
 
+import type { AnchorMode } from './guardrails.ts'
+import { formatCoverage } from './guardrails.ts'
 import type {
   Account,
   AccountClassificationInput,
@@ -100,6 +102,17 @@ export const KIND_OPTIONS = [
   { value: 'home', label: 'Home' },
   { value: 'car', label: 'Car' },
 ]
+
+// The spend plan's anchor modes, default first: stamping at drawdown is
+// what a plan that never named a mode does.
+export const ANCHOR_MODE_OPTIONS: { value: AnchorMode; label: string }[] = [
+  { value: 'stamp_at_drawdown', label: 'Stamps at drawdown' },
+  { value: 'fixed', label: 'Fixed' },
+]
+
+export function anchorModeLabel(mode: AnchorMode): string {
+  return mode === 'fixed' ? 'Fixed' : 'Stamps at drawdown'
+}
 
 export const TAX_TREATMENT_OPTIONS = [
   { value: 'NONE', label: 'None' },
@@ -319,6 +332,23 @@ export interface AssumptionsFormValues {
   initialRatePct: string
   bandPct: string
   drawdownStart: string
+  anchorMode: AnchorMode
+  floor: string
+  bridgeCutCoverage: string
+  bridgeRaiseCoverage: string
+}
+
+// The schema's bridge thresholds, for a blank field and a first plan.
+const DEFAULT_BRIDGE_CUT = 1
+const DEFAULT_BRIDGE_RAISE = 1.5
+
+// "cut below 1.00× · raise above 1.50×" — the bridge thresholds as the
+// summary line reads them.
+export function bridgeThresholdsCopy(spendPlan: {
+  bridge_cut_coverage: number
+  bridge_raise_coverage: number
+}): string {
+  return `cut below ${formatCoverage(spendPlan.bridge_cut_coverage)} · raise above ${formatCoverage(spendPlan.bridge_raise_coverage)}`
 }
 
 export function assumptionsFormValues(
@@ -343,6 +373,14 @@ export function assumptionsFormValues(
         : '',
     bandPct: spendPlan ? toPercent(spendPlan.guardrail_band) : '',
     drawdownStart: spendPlan?.drawdown_start ?? '',
+    anchorMode: spendPlan?.anchor_mode ?? 'stamp_at_drawdown',
+    floor: spendPlan?.floor_annual != null ? String(spendPlan.floor_annual) : '',
+    bridgeCutCoverage: String(
+      spendPlan?.bridge_cut_coverage ?? DEFAULT_BRIDGE_CUT,
+    ),
+    bridgeRaiseCoverage: String(
+      spendPlan?.bridge_raise_coverage ?? DEFAULT_BRIDGE_RAISE,
+    ),
   }
 }
 
@@ -356,6 +394,10 @@ export interface AssumptionsEdit {
 // The rate and band fields hold percent ("2.94") for the stored fractions
 // (0.0294). A blank rate clears the anchor — Guardrails returns to its
 // empty state — and a blank band falls to the schema's ±20% default.
+// The body is a full spend-plan row: the anchor mode and the bridge
+// settings always ride along, so an unrelated save never resets them.
+// A blank floor clears it — the mandatory envelopes stand in — and a
+// blank threshold falls to the schema's default.
 export function assumptionsEdits(
   values: AssumptionsFormValues,
   assumption: Assumption | null,
@@ -386,12 +428,20 @@ export function assumptionsEdits(
   const initialRate = toFraction(values.initialRatePct) ?? null
   const band = toFraction(values.bandPct)
   const drawdownStart = values.drawdownStart || null
+  const floor = parseNumber(values.floor) ?? null
+  const bridgeCut = parseNumber(values.bridgeCutCoverage) ?? DEFAULT_BRIDGE_CUT
+  const bridgeRaise =
+    parseNumber(values.bridgeRaiseCoverage) ?? DEFAULT_BRIDGE_RAISE
   const planChanged =
     !spendPlan ||
     spend !== spendPlan.annual_target ||
     initialRate !== spendPlan.initial_rate ||
     (band ?? 0.2) !== spendPlan.guardrail_band ||
-    drawdownStart !== spendPlan.drawdown_start
+    drawdownStart !== spendPlan.drawdown_start ||
+    values.anchorMode !== spendPlan.anchor_mode ||
+    floor !== spendPlan.floor_annual ||
+    bridgeCut !== spendPlan.bridge_cut_coverage ||
+    bridgeRaise !== spendPlan.bridge_raise_coverage
   if (spend != null && planChanged) {
     edit.spendPlan = {
       effective_date: today,
@@ -399,6 +449,10 @@ export function assumptionsEdits(
       ...(initialRate != null && { initial_rate: initialRate }),
       ...(band != null && { guardrail_band: band }),
       ...(drawdownStart != null && { drawdown_start: drawdownStart }),
+      anchor_mode: values.anchorMode,
+      ...(floor != null && { floor_annual: floor }),
+      bridge_raise_coverage: bridgeRaise,
+      bridge_cut_coverage: bridgeCut,
     }
   }
   return edit
