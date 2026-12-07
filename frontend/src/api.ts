@@ -253,6 +253,12 @@ export interface SpendPlan {
   // Whether the anchor stays at the entered initial_rate ('fixed') or is
   // re-stamped from actuals when drawdown begins.
   anchor_mode: AnchorMode
+  // The bridge guardrail's settings: the annual spending the household
+  // cannot go below (null = the mandatory envelopes stand in) and the
+  // accessible ÷ need coverage levels where its zone flips.
+  floor_annual: number | null
+  bridge_raise_coverage: number
+  bridge_cut_coverage: number
 }
 
 // GET /api/spend-bands: the saved age-banded spend schedule — the
@@ -735,6 +741,9 @@ export interface SpendPlanInput {
   guardrail_band?: number
   drawdown_start?: string
   anchor_mode?: AnchorMode
+  floor_annual?: number
+  bridge_raise_coverage?: number
+  bridge_cut_coverage?: number
 }
 
 // A spend band as the screens hold it. The note never travels in

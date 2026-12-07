@@ -94,6 +94,7 @@ import {
   bracketLabel,
   ANCHOR_MODE_OPTIONS,
   anchorModeLabel,
+  bridgeThresholdsCopy,
   EMPTY_BRACKET,
   stateTreatmentLabel,
   classificationInput,
@@ -1054,6 +1055,24 @@ function AssumptionsCard({
               }))
             }
           />
+          <EditField
+            id="assumption-floor"
+            label="Floor $ / yr"
+            value={values.floor}
+            onChange={set('floor')}
+          />
+          <EditField
+            id="assumption-bridge-cut"
+            label="Bridge cut below ×"
+            value={values.bridgeCutCoverage}
+            onChange={set('bridgeCutCoverage')}
+          />
+          <EditField
+            id="assumption-bridge-raise"
+            label="Bridge raise above ×"
+            value={values.bridgeRaiseCoverage}
+            onChange={set('bridgeRaiseCoverage')}
+          />
           {preview && (
             <p
               data-testid="band-preview"
@@ -1106,6 +1125,20 @@ function AssumptionsCard({
           <ConfigLine
             label="Anchor"
             value={spendPlan ? anchorModeLabel(spendPlan.anchor_mode) : '—'}
+          />
+          <ConfigLine
+            label="Floor"
+            value={
+              spendPlan
+                ? spendPlan.floor_annual != null
+                  ? `${formatUsd(spendPlan.floor_annual)} / yr`
+                  : 'mandatory envelopes'
+                : '—'
+            }
+          />
+          <ConfigLine
+            label="Bridge thresholds"
+            value={spendPlan ? bridgeThresholdsCopy(spendPlan) : '—'}
           />
         </div>
       )}
