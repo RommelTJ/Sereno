@@ -318,6 +318,86 @@ class TestBudgetYearFundPlan:
         assert months[2]["variance"] is None
 
 
+class TestBudgetYearFundSpent:
+    """fund_spent is the month's fund-paid expense lines, by their
+    budget month — money that left the household out of parked savings.
+    Beside actual it makes total spending, the rate guardrail's own
+    composition. It is summed from expense lines, never from the fund
+    log: funds_out also nets draws that became income rows, and that
+    money is counted once it is spent through the envelopes."""
+
+    def test_fund_spent_sums_the_months_fund_paid_lines(self, client):
+        insert_spend_plan("2024-12-01", 90000)
+        fund_id = insert_fund("Travel")
+        insert_expense("2025-04", 900, funded_from="fund", fund_id=fund_id)
+        insert_expense("2025-04", 2100, funded_from="fund", fund_id=fund_id)
+        insert_expense("2025-04", 250)
+        months = get_months(client, 2025)
+        assert months[3]["fund_spent"] == 3000.0
+        # The discipline numbers do not move: the draw stays out.
+        assert months[3]["actual"] == 250.0
+        assert months[3]["variance"] == 7250.0
+
+    def test_a_fund_draw_taken_as_income_is_not_fund_spent(self, client):
+        # 2,000 drawn from a fund to fund the month, then spent through
+        # the envelopes, left the household once.
+        insert_spend_plan("2024-12-01", 90000)
+        fund_id = insert_fund("Buffer")
+        insert_fund_entry(fund_id, "2025-01-05", 5000, 5000, "top_up")
+        insert_expense("2025-06", 2000)
+        response = client.post(
+            "/api/income",
+            json={
+                "txn_date": "2025-06-10",
+                "source": "transfer_in",
+                "amount": 2000,
+                "drawn_from_fund_id": fund_id,
+            },
+        )
+        assert response.status_code == 201
+        months = get_months(client, 2025)
+        assert months[5]["funds_out"] == -2000.0
+        assert months[5]["fund_spent"] == 0.0
+        assert months[5]["actual"] == 2000.0
+
+    def test_fund_spent_follows_the_lines_budget_month(self, client):
+        # A line bought in May against June's budget is June's spending,
+        # wherever the fund entry's calendar date put the draw.
+        insert_spend_plan("2024-12-01", 90000)
+        fund_id = insert_fund("Travel")
+        execute(
+            "INSERT INTO expense_line (txn_date, budget_month, amount, funded_from, fund_id)"
+            " VALUES ('2025-05-28', '2025-06', ?, 'fund', ?)",
+            to_cents(700),
+            fund_id,
+        )
+        insert_fund_entry(fund_id, "2025-05-28", 0, -700, "spend")
+        insert_expense("2025-05", 100)
+        months = get_months(client, 2025)
+        assert months[4]["fund_spent"] == 0.0
+        assert months[4]["funds_out"] == -700.0
+        assert months[5]["fund_spent"] == 700.0
+
+    def test_a_deleted_draws_correction_leaves_fund_spent_alone(self, client):
+        # Deleting a fund-paid expense removes its line and appends a
+        # compensating 'spend' entry; only the line that remains counts.
+        insert_spend_plan("2024-12-01", 90000)
+        fund_id = insert_fund("Emergency")
+        insert_fund_entry(fund_id, "2025-06-10", 0, -900, "spend")
+        insert_fund_entry(fund_id, "2025-06-12", 900, 900, "spend")
+        insert_fund_entry(fund_id, "2025-06-20", 400, -500, "spend")
+        insert_expense("2025-06", 500, funded_from="fund", fund_id=fund_id)
+        months = get_months(client, 2025)
+        assert months[5]["fund_spent"] == 500.0
+
+    def test_fund_spent_is_null_outside_coverage_and_zero_on_an_empty_month(self, client):
+        insert_spend_plan("2024-12-01", 90000)
+        insert_expense("2025-02", 100)
+        months = get_months(client, 2025)
+        assert months[0]["fund_spent"] is None  # January predates the data
+        assert months[2]["fund_spent"] == 0.0  # March: covered, nothing drawn
+
+
 class TestBudgetYearCoverage:
     """The app cannot distinguish "no data" from "spent nothing", so rows
     outside data-start → current month are null, never zero — a partial
