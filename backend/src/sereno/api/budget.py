@@ -225,6 +225,7 @@ class BudgetYearMonth(BaseModel):
     discretionary: float | None
     actual: float | None
     fund_plan: float | None
+    fund_spent: float | None
     variance: float | None
     cumulative_variance: float | None
     funds_in: float | None
@@ -923,6 +924,14 @@ def budget_year(db: Db, year: int | None = None) -> BudgetYear:
     a saved bonus as a blown month, and would count the money twice
     once the fund is drawn as income and spent through the envelopes.
 
+    fund_spent is the other half of what left the household: the
+    month's funded_from='fund' expense lines, by budget month like
+    actual. actual + fund_spent is total spending, the rate guardrail's
+    composition, and it is informational — never part of the variance.
+    It reads expense lines rather than funds_out on purpose: funds_out
+    also nets the draws that became income rows, and that money is
+    counted when it is spent through the envelopes.
+
     Fund
     activity rides apart as the month's funds flow: funds_in sums the
     calendar month's monthly_plan/top_up/rollover contributions (a
@@ -958,6 +967,14 @@ def budget_year(db: Db, year: int | None = None) -> BudgetYear:
             " FROM expense_line e LEFT JOIN category c ON c.id = e.category_id"
             " WHERE e.budget_month LIKE ? AND e.funded_from = 'discretionary'"
             " GROUP BY e.budget_month",
+            (f"{target_year:04d}-%",),
+        )
+    }
+    fund_spent = {
+        row["month"]: row["total"]
+        for row in db.execute(
+            "SELECT budget_month AS month, SUM(amount) AS total FROM expense_line"
+            " WHERE budget_month LIKE ? AND funded_from = 'fund' GROUP BY budget_month",
             (f"{target_year:04d}-%",),
         )
     }
@@ -1009,6 +1026,7 @@ def budget_year(db: Db, year: int | None = None) -> BudgetYear:
                     discretionary=None,
                     actual=None,
                     fund_plan=None,
+                    fund_spent=None,
                     variance=None,
                     cumulative_variance=None,
                     funds_in=None,
@@ -1039,6 +1057,7 @@ def budget_year(db: Db, year: int | None = None) -> BudgetYear:
                 discretionary=to_dollars(discretionary),
                 actual=actual,
                 fund_plan=planned_saving,
+                fund_spent=to_dollars(fund_spent.get(month, 0)),
                 variance=variance,
                 cumulative_variance=cumulative if variance is not None else None,
                 funds_in=to_dollars(funds_in.get(month, 0)),
