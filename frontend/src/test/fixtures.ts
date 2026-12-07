@@ -424,6 +424,9 @@ export const SPEND_PLAN = {
   guardrail_band: 0.2,
   drawdown_start: null,
   anchor_mode: 'stamp_at_drawdown',
+  floor_annual: null,
+  bridge_raise_coverage: 1.5,
+  bridge_cut_coverage: 1,
 }
 
 // GET /api/spend-bands as the seed configures it: a step up through
