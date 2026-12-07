@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest'
 import {
+  anchorCopy,
   drawdownStatus,
   formatRate,
   isReadiness,
@@ -159,5 +160,46 @@ describe('zoneCopy', () => {
       message: 'Hold steady — keep spending $45,000.00',
       sub: "You're inside both guardrails. No change recommended.",
     })
+  })
+})
+
+describe('anchorCopy', () => {
+  const anchor = {
+    initial_rate: 0.0294,
+    anchor_mode: 'stamp_at_drawdown' as const,
+    entered_rate: 0.0294,
+    stamped_rate: null,
+  }
+
+  it('names a fixed anchor', () => {
+    expect(anchorCopy({ ...anchor, anchor_mode: 'fixed' })).toBe(
+      'Anchor 2.94% · fixed',
+    )
+  })
+
+  it('names an anchor still waiting for its stamp', () => {
+    expect(anchorCopy(anchor)).toBe('Anchor 2.94% · stamps at drawdown')
+  })
+
+  it('shows the entered rate beside a stamp, so a loosened band is visible', () => {
+    expect(
+      anchorCopy({
+        ...anchor,
+        initial_rate: 0.024,
+        entered_rate: 0.05,
+        stamped_rate: 0.024,
+      }),
+    ).toBe('Anchor 2.40% stamped at drawdown · entered 5.00%')
+  })
+
+  it('names a stamp that had no entered rate behind it', () => {
+    expect(
+      anchorCopy({
+        ...anchor,
+        initial_rate: 0.024,
+        entered_rate: null,
+        stamped_rate: 0.024,
+      }),
+    ).toBe('Anchor 2.40% stamped at drawdown')
   })
 })

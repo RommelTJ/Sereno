@@ -192,6 +192,36 @@ describe('drawdown status', () => {
   })
 })
 
+describe('anchor', () => {
+  it('names the anchor rate and its mode', async () => {
+    render(<Guardrails />)
+
+    expect(
+      await screen.findByText('Anchor 2.94% · stamps at drawdown'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows the entered rate beside a stamped one', async () => {
+    stubApi({
+      '/api/guardrails': {
+        ...GUARDRAILS,
+        drawdown_start: '2026-01-01',
+        initial_rate: 0.024,
+        entered_rate: 0.05,
+        stamped_rate: 0.024,
+      },
+      '/api/accounts': ACCOUNTS,
+    })
+    render(<Guardrails />)
+
+    expect(
+      await screen.findByText(
+        'Anchor 2.40% stamped at drawdown · entered 5.00%',
+      ),
+    ).toBeInTheDocument()
+  })
+})
+
 describe('empty state', () => {
   it('points at the Assumptions card until a plan and balances exist', async () => {
     stubApi({ '/api/guardrails': null, '/api/accounts': ACCOUNTS })
