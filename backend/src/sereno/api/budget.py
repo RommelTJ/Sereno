@@ -224,6 +224,7 @@ class BudgetYearMonth(BaseModel):
     mandatory: float | None
     discretionary: float | None
     actual: float | None
+    fund_plan: float | None
     variance: float | None
     cumulative_variance: float | None
     funds_in: float | None
@@ -910,7 +911,19 @@ def budget_year(db: Db, year: int | None = None) -> BudgetYear:
     splits by the line's category flag into mandatory (the spend that
     can't be cut) and discretionary — everything else, uncategorized
     lines included, since a line only lands on the mandatory side by
-    saying so. Fund
+    saying so.
+
+    The variance is planned − (actual + fund_plan). planned is the
+    whole monthly plan, and that plan budgets for the monthly fund
+    contributions, so comparing it against envelope spending alone
+    would read every month under plan by the amount being saved.
+    fund_plan is the calendar month's 'monthly_plan' entries and
+    nothing else: a top-up or a rollover is a windfall or leftover
+    being saved, and saving is never spending — counting it would read
+    a saved bonus as a blown month, and would count the money twice
+    once the fund is drawn as income and spent through the envelopes.
+
+    Fund
     activity rides apart as the month's funds flow: funds_in sums the
     calendar month's monthly_plan/top_up/rollover contributions (a
     release reads negative), funds_out nets its 'spend'-source entries —
@@ -958,6 +971,17 @@ def budget_year(db: Db, year: int | None = None) -> BudgetYear:
             (f"{target_year:04d}",),
         )
     }
+    # The budgeted share of funds_in, and the only fund flow the
+    # variance counts.
+    fund_plan = {
+        row["month"]: row["total"]
+        for row in db.execute(
+            "SELECT substr(as_of_date, 1, 7) AS month, SUM(contribution) AS total"
+            " FROM fund_entry WHERE source = 'monthly_plan'"
+            " AND substr(as_of_date, 1, 4) = ? GROUP BY month",
+            (f"{target_year:04d}",),
+        )
+    }
     funds_out = {
         row["month"]: row["total"]
         for row in db.execute(
@@ -984,6 +1008,7 @@ def budget_year(db: Db, year: int | None = None) -> BudgetYear:
                     mandatory=None,
                     discretionary=None,
                     actual=None,
+                    fund_plan=None,
                     variance=None,
                     cumulative_variance=None,
                     funds_in=None,
@@ -1002,7 +1027,8 @@ def budget_year(db: Db, year: int | None = None) -> BudgetYear:
         )
         mandatory, discretionary = spent.get(month, (0, 0))
         actual = to_dollars(mandatory + discretionary)
-        variance = planned - actual if planned is not None else None
+        planned_saving = to_dollars(fund_plan.get(month, 0))
+        variance = planned - actual - planned_saving if planned is not None else None
         if variance is not None:
             cumulative += variance
         months.append(
@@ -1012,6 +1038,7 @@ def budget_year(db: Db, year: int | None = None) -> BudgetYear:
                 mandatory=to_dollars(mandatory),
                 discretionary=to_dollars(discretionary),
                 actual=actual,
+                fund_plan=planned_saving,
                 variance=variance,
                 cumulative_variance=cumulative if variance is not None else None,
                 funds_in=to_dollars(funds_in.get(month, 0)),
