@@ -363,6 +363,16 @@ def load_buckets(db: sqlite3.Connection) -> list[Bucket]:
     return [bucket for _, bucket in load_tiered_buckets(db)]
 
 
+def first_unlock_age(buckets: list[Bucket]) -> float | None:
+    """When the earliest locked bucket opens, measured on the caller's
+    own age axis: a younger owner's gate lands later there than the age
+    she will actually be. None when nothing is gated."""
+    gates = [
+        bucket.access_age - bucket.age_offset for bucket in buckets if bucket.access_age is not None
+    ]
+    return min(gates) if gates else None
+
+
 @router.get("/sourcing")
 def get_sourcing(db: Db, age: Age = None, spend: Spend = None) -> Sourcing | None:
     resolved_age = age if age is not None else float(current_age())
