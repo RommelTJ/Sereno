@@ -368,3 +368,50 @@ class TestInitialRateStamp:
         body = client.get("/api/guardrails").json()
         assert body["initial_rate"] == 0.0294
         assert len(fetch_plans()) == 1
+
+
+class TestAnchorRates:
+    """The response names the anchor's mode and both rates behind it —
+    the one that was entered and the one a stamp put in force — so a
+    stamp that loosened the band is visible instead of silent."""
+
+    def test_an_unstamped_plan_reports_its_entered_rate(self, client):
+        seed_portfolio()
+        insert_spend_plan(initial_rate=0.05)
+        body = client.get("/api/guardrails").json()
+        assert body["anchor_mode"] == "stamp_at_drawdown"
+        assert body["entered_rate"] == 0.05
+        assert body["stamped_rate"] is None
+        assert body["initial_rate"] == 0.05
+
+    def test_a_stamp_reports_both_rates(self, client):
+        # The stamp moved the anchor from the typed 5% to the actual
+        # 2.40%: initial_rate is the rate in force, and the pair beside
+        # it says where it came from.
+        seed_portfolio()
+        insert_spend_plan(initial_rate=0.05, drawdown_start=FIRST_OF_MONTH)
+        for months_back in range(1, 13):
+            insert_expense(3000, month_str(months_back))
+        body = client.get("/api/guardrails").json()
+        assert body["entered_rate"] == 0.05
+        assert body["stamped_rate"] == 36000 / 1_500_000
+        assert body["initial_rate"] == body["stamped_rate"]
+
+    def test_a_hand_revision_after_the_stamp_is_the_entered_rate(self, client):
+        seed_portfolio()
+        insert_spend_plan(initial_rate=0.05, drawdown_start=FIRST_OF_MONTH)
+        for months_back in range(1, 13):
+            insert_expense(3000, month_str(months_back))
+        client.get("/api/guardrails")
+        insert_spend_plan(initial_rate=0.06, drawdown_start=FIRST_OF_MONTH)
+        body = client.get("/api/guardrails").json()
+        assert body["entered_rate"] == 0.06
+        assert body["stamped_rate"] is None
+
+    def test_a_fixed_plan_reports_its_mode(self, client):
+        seed_portfolio()
+        insert_spend_plan(initial_rate=0.05, drawdown_start=FIRST_OF_MONTH, anchor_mode="fixed")
+        body = client.get("/api/guardrails").json()
+        assert body["anchor_mode"] == "fixed"
+        assert body["entered_rate"] == 0.05
+        assert body["stamped_rate"] is None
