@@ -1,7 +1,7 @@
 // Typed client for the backend API. Shapes mirror the pydantic models in
 // backend/src/sereno/api/balances.py, budget.py, and funds.py.
 
-import type { AnchorMode, Zone } from './guardrails.ts'
+import type { AnchorMode, Binding, BridgeZone, Zone } from './guardrails.ts'
 
 // GET /api/health: the version is the backend package's own — derived
 // from its pyproject.toml — so it reports what is actually deployed.
@@ -301,6 +301,34 @@ export interface Mortgage {
   derived: MortgageDerived | null
 }
 
+// The bridge block of GET /api/guardrails: accessible assets (every
+// ungated withdrawal tier plus cash) against need, the spending due
+// from now through the last year before the first locked account
+// opens, summed at zero real growth from the spend bands. Coverage is
+// accessible ÷ need, reported at the plan and at the floor; the floor
+// fields are null when the plan has none and no envelope is mandatory.
+// The triggers are the accessible-asset levels where the zone flips —
+// for trigger_year only, since the need falls every year.
+export interface Bridge {
+  accessible: number
+  first_unlock_age: number
+  unlock_year: number
+  years_to_unlock: number
+  need: number
+  coverage: number
+  floor: number | null
+  floor_source: 'plan' | 'mandatory' | null
+  floor_need: number | null
+  floor_coverage: number | null
+  raise_coverage: number
+  cut_coverage: number
+  zone: BridgeZone
+  raise_trigger: number
+  cut_trigger: number
+  floor_trigger: number | null
+  trigger_year: number
+}
+
 // GET /api/guardrails: the Guyton-Klinger engine evaluated at ?spend=
 // against the latest month's investable total. The default spend is the
 // trailing twelve complete months of actual spending once that much
@@ -311,7 +339,9 @@ export interface Mortgage {
 // not a live trigger. initial_rate is the anchor in force: entered_rate
 // is the hand-set one, stamped_rate the one a drawdown stamp replaced
 // it with — null unless a stamp is in force. Null until a spend plan
-// with an initial rate and a balance month exist.
+// with an initial rate and a balance month exist. bridge is null when
+// no account is gated or the first gate has opened; binding names the
+// stricter of the two guardrails, null when they agree.
 export interface Guardrails {
   investable: number
   spend: number
@@ -331,6 +361,8 @@ export interface Guardrails {
   raise_trigger: number
   cut_trigger: number
   four_percent_spend: number
+  bridge: Bridge | null
+  binding: Binding | null
 }
 
 export interface SocialSecurityEntry {
