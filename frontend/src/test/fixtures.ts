@@ -493,6 +493,32 @@ export const GUARDRAILS = {
   raise_trigger: 1_913_265.31,
   cut_trigger: 1_275_510.2,
   four_percent_spend: 60_000,
+  bridge: null,
+  binding: null,
+}
+
+// The bridge block of GET /api/guardrails once an account is gated:
+// 850,000 reachable against 9.25 years of a 70,000 plan before a 59.5
+// gate opens in 2036, with a 30,000 floor from the mandatory envelopes.
+// Placeholder values, like everything else here.
+export const BRIDGE = {
+  accessible: 850_000,
+  first_unlock_age: 59.5,
+  unlock_year: 2036,
+  years_to_unlock: 9.25,
+  need: 647_500,
+  coverage: 1.31274,
+  floor: 30_000,
+  floor_source: 'mandatory',
+  floor_need: 277_500,
+  floor_coverage: 3.06306,
+  raise_coverage: 1.5,
+  cut_coverage: 1,
+  zone: 'hold',
+  raise_trigger: 971_250,
+  cut_trigger: 647_500,
+  floor_trigger: 277_500,
+  trigger_year: 2026,
 }
 
 // GET /api/social-security resolves the latest row per person, 'you' first.

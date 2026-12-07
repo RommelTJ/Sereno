@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { markerLeftPct } from '../guardrails.ts'
 import {
   ACCOUNTS,
+  BRIDGE,
   GUARDRAILS,
   UNCLASSIFIED_ACCOUNTS,
 } from '../test/fixtures.ts'
@@ -219,6 +220,191 @@ describe('anchor', () => {
         'Anchor 2.40% stamped at drawdown · entered 5.00%',
       ),
     ).toBeInTheDocument()
+  })
+})
+
+describe('bridge guardrail', () => {
+  const stubBridge = (
+    bridge: Record<string, unknown> = {},
+    guardrails: Record<string, unknown> = {},
+  ) =>
+    stubApi({
+      '/api/guardrails': {
+        ...GUARDRAILS,
+        ...guardrails,
+        bridge: { ...BRIDGE, ...bridge },
+      },
+      '/api/accounts': ACCOUNTS,
+    })
+
+  it('is absent when no account is gated', async () => {
+    render(<Guardrails />)
+
+    await screen.findByTestId('guardrails-rate')
+    expect(screen.queryByTestId('guardrails-bridge')).not.toBeInTheDocument()
+  })
+
+  it('shows accessible assets against the spending due before the unlock', async () => {
+    stubBridge()
+    render(<Guardrails />)
+
+    const section = await screen.findByTestId('guardrails-bridge')
+    expect(within(section).getByText('Bridge to age 59.5')).toBeInTheDocument()
+    expect(within(section).getByText('$850,000.00')).toBeInTheDocument()
+    // The need is also the cut trigger at a 1.00× threshold, so it is
+    // read from its own KPI.
+    expect(screen.getByTestId('guardrails-bridge-need')).toHaveTextContent(
+      '$647,500.00',
+    )
+    expect(
+      within(section).getByText('9.3 years to 2036, at zero growth'),
+    ).toBeInTheDocument()
+  })
+
+  it('reports coverage at the plan and at the floor', async () => {
+    stubBridge()
+    render(<Guardrails />)
+
+    const coverage = await screen.findByTestId('guardrails-bridge-coverage')
+    expect(coverage).toHaveTextContent('1.31×')
+    expect(coverage).toHaveClass('text-accent')
+    expect(screen.getByText('floor 3.06×')).toBeInTheDocument()
+  })
+
+  it('holds when the bridge is covered', async () => {
+    stubBridge()
+    render(<Guardrails />)
+
+    const banner = await screen.findByTestId('guardrails-bridge-banner')
+    expect(banner).toHaveTextContent('The bridge is covered')
+    expect(banner).toHaveClass('border-accent', 'bg-green-soft')
+  })
+
+  it('turns red when the plan is not covered', async () => {
+    stubBridge({ zone: 'cut', coverage: 0.92 })
+    render(<Guardrails />)
+
+    const banner = await screen.findByTestId('guardrails-bridge-banner')
+    expect(banner).toHaveTextContent('Trim spending ~10%')
+    expect(banner).toHaveClass('border-red', 'bg-red-soft')
+    expect(screen.getByTestId('guardrails-bridge-coverage')).toHaveClass('text-red')
+  })
+
+  it('says a cut no longer fixes an uncovered floor', async () => {
+    stubBridge({ zone: 'floor_short', coverage: 0.4, floor_coverage: 0.93 })
+    render(<Guardrails />)
+
+    const banner = await screen.findByTestId('guardrails-bridge-banner')
+    expect(banner).toHaveTextContent('Even floor spending is not covered')
+    expect(banner).toHaveTextContent(/cut no longer fixes/)
+    expect(banner).toHaveClass('border-red', 'bg-red-soft')
+  })
+
+  it('names the accessible-asset level where each zone flips', async () => {
+    stubBridge()
+    render(<Guardrails />)
+
+    const raise = await screen.findByTestId('guardrails-bridge-raise-trigger')
+    expect(raise).toHaveTextContent('$971,250.00')
+    const cut = screen.getByTestId('guardrails-bridge-cut-trigger')
+    expect(cut).toHaveTextContent('$647,500.00')
+    const floor = screen.getByTestId('guardrails-bridge-floor-trigger')
+    expect(floor).toHaveTextContent('$277,500.00')
+    expect(floor).toHaveTextContent('$30,000.00/yr')
+    expect(floor).toHaveTextContent('mandatory envelopes')
+  })
+
+  it('names a floor entered on the plan', async () => {
+    stubBridge({ floor_source: 'plan' })
+    render(<Guardrails />)
+
+    const floor = await screen.findByTestId('guardrails-bridge-floor-trigger')
+    expect(floor).toHaveTextContent('set on the plan')
+  })
+
+  it('says the triggers hold for this year only', async () => {
+    stubBridge()
+    render(<Guardrails />)
+
+    const section = await screen.findByTestId('guardrails-bridge')
+    expect(
+      within(section).getByText(/These levels are for 2026 only/),
+    ).toBeInTheDocument()
+    expect(
+      within(section).getByText(/not permanent safe levels/),
+    ).toBeInTheDocument()
+  })
+
+  it('leaves out the floor when there is none', async () => {
+    stubBridge({
+      floor: null,
+      floor_source: null,
+      floor_need: null,
+      floor_coverage: null,
+      floor_trigger: null,
+    })
+    render(<Guardrails />)
+
+    await screen.findByTestId('guardrails-bridge')
+    expect(
+      screen.queryByTestId('guardrails-bridge-floor-trigger'),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText(/^floor /)).not.toBeInTheDocument()
+  })
+
+  it('calls out the bridge when it is the binding guardrail', async () => {
+    stubBridge({ zone: 'cut', coverage: 0.92 }, { binding: 'bridge' })
+    render(<Guardrails />)
+
+    const section = await screen.findByTestId('guardrails-bridge')
+    expect(within(section).getByText('Binding')).toBeInTheDocument()
+    expect(
+      within(screen.getByTestId('guardrails-banner')).queryByText('Binding'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('calls out the rate when it is the binding guardrail', async () => {
+    stubBridge({}, { zone: 'cut', rate: 0.04, binding: 'rate' })
+    render(<Guardrails />)
+
+    const section = await screen.findByTestId('guardrails-bridge')
+    expect(within(section).queryByText('Binding')).not.toBeInTheDocument()
+    expect(
+      within(screen.getByTestId('guardrails-banner')).getByText('Binding'),
+    ).toBeInTheDocument()
+  })
+
+  it('calls out neither when the two agree', async () => {
+    stubBridge()
+    render(<Guardrails />)
+
+    await screen.findByTestId('guardrails-bridge')
+    expect(screen.queryByText('Binding')).not.toBeInTheDocument()
+  })
+
+  it('follows the slider like the rate does', async () => {
+    const routes: Record<string, unknown> = {
+      '/api/guardrails': { ...GUARDRAILS, bridge: BRIDGE },
+      '/api/guardrails?spend=60000': {
+        ...GUARDRAILS_AT_60K,
+        bridge: { ...BRIDGE, need: 555_000, coverage: 1.53153, zone: 'raise' },
+      },
+      '/api/accounts': ACCOUNTS,
+    }
+    stubApi(routes)
+    render(<Guardrails />)
+
+    fireEvent.change(await screen.findByTestId('guardrails-slider'), {
+      target: { value: '60000' },
+    })
+
+    const banner = await screen.findByTestId('guardrails-bridge-banner')
+    expect(
+      await within(banner).findByText('The bridge has room to raise ~10%'),
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('guardrails-bridge-need')).toHaveTextContent(
+      '$555,000.00',
+    )
   })
 })
 
