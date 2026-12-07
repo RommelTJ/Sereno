@@ -970,6 +970,37 @@ describe('Assumptions card', () => {
     expect(within(card).getByText('2028-01-01')).toBeInTheDocument()
   })
 
+  it('shows the anchor mode beside the guardrail knobs', async () => {
+    render(<Settings />)
+
+    const card = await screen.findByTestId('assumptions-card')
+    expect(within(card).getByText('Anchor')).toBeInTheDocument()
+    expect(within(card).getByText('Stamps at drawdown')).toBeInTheDocument()
+  })
+
+  it('shows a fixed anchor', async () => {
+    stubApi({
+      ...routes(),
+      '/api/spend-plan': { ...SPEND_PLAN, anchor_mode: 'fixed' },
+    })
+    render(<Settings />)
+
+    const card = await screen.findByTestId('assumptions-card')
+    expect(within(card).getByText('Fixed')).toBeInTheDocument()
+  })
+
+  it('prefills the anchor mode', async () => {
+    stubApi({
+      ...routes(),
+      '/api/spend-plan': { ...SPEND_PLAN, anchor_mode: 'fixed' },
+    })
+    render(<Settings />)
+
+    const card = await screen.findByTestId('assumptions-card')
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit' }))
+    expect(within(card).getByLabelText('Anchor')).toHaveValue('fixed')
+  })
+
   it('prefills the drawdown start date', async () => {
     stubApi({
       ...routes(),
@@ -1351,6 +1382,7 @@ describe('Editing appends new config rows', () => {
       annual_target: 48_000,
       initial_rate: 0.0294,
       guardrail_band: 0.2,
+      anchor_mode: 'stamp_at_drawdown',
     })
     expect(postCalls(fetchMock, '/api/assumptions')).toHaveLength(0)
   })
@@ -1380,6 +1412,7 @@ describe('Editing appends new config rows', () => {
       annual_target: 45_000,
       initial_rate: 0.032,
       guardrail_band: 0.2,
+      anchor_mode: 'stamp_at_drawdown',
     })
     expect(postCalls(fetchMock, '/api/assumptions')).toHaveLength(0)
   })
@@ -1409,6 +1442,7 @@ describe('Editing appends new config rows', () => {
       annual_target: 45_000,
       initial_rate: 0.0294,
       guardrail_band: 0.25,
+      anchor_mode: 'stamp_at_drawdown',
     })
   })
 
@@ -1437,9 +1471,73 @@ describe('Editing appends new config rows', () => {
       annual_target: 45_000,
       initial_rate: 0.0294,
       guardrail_band: 0.2,
+      anchor_mode: 'stamp_at_drawdown',
       drawdown_start: '2028-01-01',
     })
     expect(postCalls(fetchMock, '/api/assumptions')).toHaveLength(0)
+  })
+
+  it('saves a fixed anchor on a new spend-plan row', async () => {
+    const r: Record<string, unknown> = {
+      ...routes(),
+      'POST /api/spend-plan': { ...SPEND_PLAN, id: 2, anchor_mode: 'fixed' },
+    }
+    const fetchMock = stubApi(r)
+    render(<Settings />)
+    const card = await screen.findByTestId('assumptions-card')
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit' }))
+    fireEvent.change(within(card).getByLabelText('Anchor'), {
+      target: { value: 'fixed' },
+    })
+    r['/api/spend-plan'] = { ...SPEND_PLAN, id: 2, anchor_mode: 'fixed' }
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Save' }))
+
+    expect(await within(card).findByText('Fixed')).toBeInTheDocument()
+    const body = JSON.parse(
+      postCalls(fetchMock, '/api/spend-plan')[0][1]?.body as string,
+    )
+    expect(body).toEqual({
+      effective_date: todayIso(),
+      annual_target: 45_000,
+      initial_rate: 0.0294,
+      guardrail_band: 0.2,
+      anchor_mode: 'fixed',
+    })
+    expect(postCalls(fetchMock, '/api/assumptions')).toHaveLength(0)
+  })
+
+  it('carries a stored anchor mode through an unrelated edit', async () => {
+    // The payload is a full spend-plan row, so a save that never
+    // touched the mode must not fall back to stamping at drawdown.
+    const stored = { ...SPEND_PLAN, anchor_mode: 'fixed' }
+    const r: Record<string, unknown> = {
+      ...routes(),
+      '/api/spend-plan': stored,
+      'POST /api/spend-plan': { ...stored, id: 2, annual_target: 48_000 },
+    }
+    const fetchMock = stubApi(r)
+    render(<Settings />)
+    const card = await screen.findByTestId('assumptions-card')
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit' }))
+    fireEvent.change(within(card).getByLabelText('Spend $ / yr'), {
+      target: { value: '48,000' },
+    })
+    r['/api/spend-plan'] = { ...stored, id: 2, annual_target: 48_000 }
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Save' }))
+
+    expect(await within(card).findByText('$48,000.00 / yr')).toBeInTheDocument()
+    const body = JSON.parse(
+      postCalls(fetchMock, '/api/spend-plan')[0][1]?.body as string,
+    )
+    expect(body).toEqual({
+      effective_date: todayIso(),
+      annual_target: 48_000,
+      initial_rate: 0.0294,
+      guardrail_band: 0.2,
+      anchor_mode: 'fixed',
+    })
   })
 
   it('carries a stored drawdown start through an unrelated edit', async () => {
@@ -1471,6 +1569,7 @@ describe('Editing appends new config rows', () => {
       annual_target: 48_000,
       initial_rate: 0.0294,
       guardrail_band: 0.2,
+      anchor_mode: 'stamp_at_drawdown',
       drawdown_start: '2028-01-01',
     })
   })
@@ -1502,6 +1601,7 @@ describe('Editing appends new config rows', () => {
       annual_target: 45_000,
       initial_rate: 0.0294,
       guardrail_band: 0.2,
+      anchor_mode: 'stamp_at_drawdown',
     })
   })
 
@@ -1531,6 +1631,7 @@ describe('Editing appends new config rows', () => {
       effective_date: todayIso(),
       annual_target: 45_000,
       guardrail_band: 0.2,
+      anchor_mode: 'stamp_at_drawdown',
     })
   })
 

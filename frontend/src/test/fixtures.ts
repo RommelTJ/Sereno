@@ -423,6 +423,7 @@ export const SPEND_PLAN = {
   initial_rate: 0.0294,
   guardrail_band: 0.2,
   drawdown_start: null,
+  anchor_mode: 'stamp_at_drawdown',
 }
 
 // GET /api/spend-bands as the seed configures it: a step up through
