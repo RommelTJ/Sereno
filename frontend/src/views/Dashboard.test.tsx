@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import NetWorthProvider from '../components/NetWorthProvider.tsx'
 import { markerLeftPct } from '../guardrails.ts'
 import {
+  BRIDGE,
   BUDGET_MONTH,
   BUDGET_YEAR,
   FORECAST,
@@ -168,6 +169,71 @@ describe('Spend guardrail card', () => {
     const card = screen.getByRole('link', { name: /spend guardrail/i })
     await within(card).findByText('Hold steady')
     expect(within(card).queryByText('· readiness')).not.toBeInTheDocument()
+  })
+
+  it('shows the bridge zone when the bridge is the binding guardrail', async () => {
+    // The rate holds, but the money reachable today does not cover the
+    // spending due before the unlock: the card shows the worse of the two.
+    stubDashboard({
+      '/api/guardrails': {
+        ...GUARDRAILS,
+        bridge: { ...BRIDGE, zone: 'cut', coverage: 0.92 },
+        binding: 'bridge',
+      },
+    })
+    renderDashboard()
+
+    const card = screen.getByRole('link', { name: /spend guardrail/i })
+    const status = await within(card).findByText('Cut ~10%')
+    expect(status.parentElement).toHaveClass('text-red')
+    expect(within(card).getByText('· bridge')).toBeInTheDocument()
+    expect(within(card).queryByText('Hold steady')).not.toBeInTheDocument()
+    expect(within(card).getByText('3.00%')).toHaveClass('text-red')
+  })
+
+  it('shows an uncovered floor from the bridge', async () => {
+    stubDashboard({
+      '/api/guardrails': {
+        ...GUARDRAILS,
+        bridge: { ...BRIDGE, zone: 'floor_short', coverage: 0.4, floor_coverage: 0.93 },
+        binding: 'bridge',
+      },
+    })
+    renderDashboard()
+
+    const card = screen.getByRole('link', { name: /spend guardrail/i })
+    const status = await within(card).findByText('Floor not covered')
+    expect(status.parentElement).toHaveClass('text-red')
+  })
+
+  it('keeps the rate zone when the rate is the binding guardrail', async () => {
+    stubDashboard({
+      '/api/guardrails': {
+        ...GUARDRAILS,
+        spend: 60_000,
+        rate: 0.04,
+        zone: 'cut',
+        bridge: BRIDGE,
+        binding: 'rate',
+      },
+    })
+    renderDashboard()
+
+    const card = screen.getByRole('link', { name: /spend guardrail/i })
+    expect(await within(card).findByText('Cut ~10%')).toBeInTheDocument()
+    expect(within(card).queryByText('· bridge')).not.toBeInTheDocument()
+  })
+
+  it('keeps the rate zone when the two guardrails agree', async () => {
+    stubDashboard({
+      '/api/guardrails': { ...GUARDRAILS, bridge: BRIDGE, binding: null },
+    })
+    renderDashboard()
+
+    const card = screen.getByRole('link', { name: /spend guardrail/i })
+    const status = await within(card).findByText('Hold steady')
+    expect(status.parentElement).toHaveClass('text-accent')
+    expect(within(card).queryByText('· bridge')).not.toBeInTheDocument()
   })
 })
 
