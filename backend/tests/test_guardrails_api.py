@@ -228,8 +228,10 @@ class TestTrailingSpend:
     """The default numerator is trailing actual spending, not the plan's
     target: money that left the household counts whatever funded it, so
     the measure stays continuous across a buffer-to-portfolio transition.
-    Until twelve complete months exist the target stands in, labeled by
-    spend_months so a short window is never dressed up as a year."""
+    Short of twelve complete months the figure is annualized from the
+    months that exist, and below three the target stands in — labeled
+    by spend_source and spend_months either way, so a short window is
+    never dressed up as a year."""
 
     def test_a_year_of_actuals_replaces_the_target(self, client):
         seed_portfolio()
@@ -285,6 +287,94 @@ class TestTrailingSpend:
         body = client.get("/api/guardrails").json()
         assert body["spend_source"] == "target"
         assert body["spend_months"] == 0
+
+
+class TestAnnualizedSpend:
+    """With three to eleven complete months of history the numerator is
+    the spending over those months, annualized — the plan's target is
+    the wrong stand-in for a household five months in and spending well
+    above it, right when the reading matters most. The composition is
+    the trailing window's: envelope spending plus fund-paid spending,
+    never contributions. One or two months times twelve is too noisy to
+    act on, so the target still stands in below three."""
+
+    def test_a_partial_year_of_actuals_is_annualized(self, client):
+        seed_portfolio()
+        insert_spend_plan(annual_target=45000)
+        for months_back in range(1, 6):
+            insert_expense(5000, month_str(months_back))
+        body = client.get("/api/guardrails").json()
+        assert body["spend"] == 60000.0  # 25,000 over 5 months × 12
+        assert body["spend_source"] == "annualized"
+        assert body["spend_months"] == 5
+        assert body["rate"] == 0.04
+        assert body["annual_target"] == 45000.0
+
+    def test_three_months_is_enough_to_annualize(self, client):
+        seed_portfolio()
+        insert_spend_plan(annual_target=45000)
+        for months_back in range(1, 4):
+            insert_expense(4000, month_str(months_back))
+        body = client.get("/api/guardrails").json()
+        assert body["spend"] == 48000.0
+        assert body["spend_source"] == "annualized"
+        assert body["spend_months"] == 3
+
+    def test_eleven_months_is_still_annualized(self, client):
+        seed_portfolio()
+        insert_spend_plan(annual_target=45000)
+        for months_back in range(1, 12):
+            insert_expense(3300, month_str(months_back))
+        body = client.get("/api/guardrails").json()
+        assert body["spend"] == 39600.0  # 36,300 over 11 months × 12
+        assert body["spend_source"] == "annualized"
+        assert body["spend_months"] == 11
+
+    def test_fund_paid_spending_counts_and_contributions_do_not(self, client):
+        # Four months at 8,000 and one at 26,000 — 18,000 of it a
+        # purchase paid from a fund — annualize to 139,200. The 1,500
+        # saved into the fund each month is not spending.
+        seed_portfolio()
+        insert_spend_plan(annual_target=96000)
+        fund_id = insert_fund()
+        for months_back in range(1, 6):
+            insert_expense(8000, month_str(months_back))
+            insert_fund_contribution(fund_id, 1500, f"{month_str(months_back)}-01")
+        insert_expense(18000, month_str(2), funded_from="fund", fund_id=fund_id)
+        body = client.get("/api/guardrails").json()
+        assert body["spend"] == 139200.0
+        assert body["spend_source"] == "annualized"
+
+    def test_a_month_with_nothing_logged_still_divides(self, client):
+        # History runs from the first logged expense: a quiet month
+        # inside it is a month of zero spending, not a month to skip.
+        seed_portfolio()
+        insert_spend_plan(annual_target=45000)
+        insert_expense(6000, month_str(4))
+        insert_expense(6000, month_str(1))
+        body = client.get("/api/guardrails").json()
+        assert body["spend"] == 36000.0  # 12,000 over 4 months × 12
+        assert body["spend_months"] == 4
+
+    def test_the_in_progress_month_stays_out(self, client):
+        seed_portfolio()
+        insert_spend_plan(annual_target=45000)
+        for months_back in range(1, 6):
+            insert_expense(5000, month_str(months_back))
+        insert_expense(9999, month_str(0))
+        body = client.get("/api/guardrails").json()
+        assert body["spend"] == 60000.0
+        assert body["spend_months"] == 5
+
+    def test_a_what_if_spend_still_wins(self, client):
+        seed_portfolio()
+        insert_spend_plan(annual_target=45000)
+        for months_back in range(1, 6):
+            insert_expense(5000, month_str(months_back))
+        body = client.get("/api/guardrails", params={"spend": 30000}).json()
+        assert body["spend"] == 30000.0
+        assert body["spend_source"] == "what_if"
+        assert body["spend_months"] == 5
 
 
 FIRST_OF_MONTH = TODAY.replace(day=1).isoformat()
@@ -354,6 +444,17 @@ class TestInitialRateStamp:
         insert_expense(3000, month_str(1))
         body = client.get("/api/guardrails").json()
         assert body["initial_rate"] == 45000 / 1_500_000
+
+    def test_a_partial_year_stamps_from_the_annualized_spend(self, client):
+        # The stamp resolves its numerator the way the reading does, so
+        # an anchor captured five months in is not built on the target.
+        seed_portfolio()
+        insert_spend_plan(annual_target=45000, initial_rate=0.05, drawdown_start=FIRST_OF_MONTH)
+        for months_back in range(1, 6):
+            insert_expense(5000, month_str(months_back))
+        body = client.get("/api/guardrails").json()
+        assert body["initial_rate"] == 60000 / 1_500_000
+        assert body["stamped_rate"] == 60000 / 1_500_000
 
     def test_the_stamp_reads_actuals_as_of_the_drawdown_date(self, client):
         # Drawdown began last month; the stamp reads the window and the
