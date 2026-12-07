@@ -777,3 +777,37 @@ class TestBridgeFloor:
         seed_bridge_portfolio()
         insert_spend_plan(annual_target=100_000, floor_annual=60_000)
         assert bridge(client)["zone"] == "cut"
+
+
+class TestBridgeWhatIf:
+    """?spend= asks the bridge the forecast's question — what if we
+    lived at this overall level? — so the whole schedule scales by
+    spend over the plan's target. The floor is not a spending choice
+    and does not move."""
+
+    def test_a_what_if_spend_replaces_the_target(self, client):
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000)
+        assert bridge(client, spend=90_000)["need"] == pytest.approx(90_000 * BRIDGE_YEARS)
+
+    def test_a_what_if_spend_scales_the_bands_with_it(self, client):
+        # Twice the target is twice every year, banded or not.
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000)
+        insert_spend_bands((TODAY.year + 2, TODAY.year + 4, 100_000))
+        planned = 70_000 * BRIDGE_YEARS + 3 * 30_000
+        assert bridge(client, spend=140_000)["need"] == pytest.approx(2 * planned)
+
+    def test_a_what_if_spend_moves_the_zone_and_triggers(self, client):
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000)
+        body = bridge(client, spend=100_000)
+        assert body["zone"] == "cut"
+        assert body["cut_trigger"] == pytest.approx(100_000 * BRIDGE_YEARS)
+
+    def test_a_what_if_spend_leaves_the_floor_alone(self, client):
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000, floor_annual=40_000)
+        body = bridge(client, spend=140_000)
+        assert body["floor"] == 40_000
+        assert body["floor_need"] == pytest.approx(40_000 * BRIDGE_YEARS)
