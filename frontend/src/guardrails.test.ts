@@ -140,6 +140,13 @@ describe('spendBasisCopy', () => {
     })
   })
 
+  it('labels an annualized figure with the months behind it', () => {
+    expect(spendBasisCopy({ spend_source: 'annualized', spend_months: 5 })).toEqual({
+      label: 'Annualized spend',
+      note: 'annualized from 5 of 12 months',
+    })
+  })
+
   it('labels a what-if level with no note', () => {
     expect(spendBasisCopy({ spend_source: 'what_if', spend_months: 12 })).toEqual({
       label: 'What-if spend',

@@ -157,6 +157,24 @@ describe('spend basis', () => {
     expect(screen.getByText('actual spending, last 12 months')).toBeInTheDocument()
   })
 
+  it('labels an annualized figure with the months behind it', async () => {
+    // Five months of actuals at 5,000 read as 60,000 a year — not as
+    // the 45,000 target they are running above.
+    stubApi({
+      '/api/guardrails': {
+        ...GUARDRAILS_AT_60K,
+        spend_source: 'annualized',
+        spend_months: 5,
+      },
+      '/api/accounts': ACCOUNTS,
+    })
+    render(<Guardrails />)
+
+    expect(await screen.findByText('Annualized spend')).toBeInTheDocument()
+    expect(screen.getByText('annualized from 5 of 12 months')).toBeInTheDocument()
+    expect(screen.queryByText('Planned spend')).not.toBeInTheDocument()
+  })
+
   it('labels a what-if evaluation with no history note', async () => {
     stubApi({
       '/api/guardrails': { ...GUARDRAILS_AT_60K, spend_source: 'what_if' },
