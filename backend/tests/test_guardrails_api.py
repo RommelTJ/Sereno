@@ -513,6 +513,22 @@ def insert_spend_bands(*bands):
         )
 
 
+def insert_category(name, planned, *, is_mandatory=1, active=1, effective_month="2020-01"):
+    category_id = execute(
+        "INSERT INTO category (name, is_mandatory, active) VALUES (?, ?, ?)",
+        (name, is_mandatory, active),
+    )
+    insert_category_plan(category_id, planned, effective_month)
+    return category_id
+
+
+def insert_category_plan(category_id, planned, effective_month):
+    return execute(
+        "INSERT INTO category_plan (category_id, effective_month, planned) VALUES (?, ?, ?)",
+        (category_id, effective_month, to_cents(planned)),
+    )
+
+
 def bridge(client, **params):
     return client.get("/api/guardrails", params=params).json()["bridge"]
 
@@ -693,4 +709,71 @@ class TestBridgeSpendBands:
         seed_bridge_portfolio()
         insert_spend_plan(annual_target=70_000)
         insert_spend_bands((TODAY.year + 1, None, 110_000))
+        assert bridge(client)["zone"] == "cut"
+
+
+class TestBridgeFloor:
+    """Coverage at a second level: the floor, the spending the household
+    cannot go below. Under the floor's own need a cut no longer fixes
+    the bridge, so the zone says so instead of saying cut."""
+
+    def test_the_plans_floor_is_the_floor(self, client):
+        seed_bridge_portfolio()
+        insert_category("Groceries", 500)
+        insert_spend_plan(annual_target=70_000, floor_annual=40_000)
+        body = bridge(client)
+        floor_need = 40_000 * BRIDGE_YEARS
+        assert body["floor"] == 40_000
+        assert body["floor_source"] == "plan"
+        assert body["floor_need"] == pytest.approx(floor_need)
+        assert body["floor_coverage"] == pytest.approx(850_000 / floor_need)
+        assert body["floor_trigger"] == pytest.approx(floor_need)
+
+    def test_the_mandatory_envelopes_stand_in_for_a_missing_floor(self, client):
+        # 500 + 2,000 a month of spend that cannot be cut is 30,000 a
+        # year; the discretionary envelope is not part of the floor.
+        seed_bridge_portfolio()
+        insert_category("Groceries", 500)
+        insert_category("Rent", 2_000)
+        insert_category("Fun", 800, is_mandatory=0)
+        insert_spend_plan(annual_target=70_000)
+        body = bridge(client)
+        assert body["floor"] == 30_000
+        assert body["floor_source"] == "mandatory"
+        assert body["floor_need"] == pytest.approx(30_000 * BRIDGE_YEARS)
+
+    def test_the_mandatory_floor_reads_each_envelopes_current_plan(self, client):
+        seed_bridge_portfolio()
+        groceries = insert_category("Groceries", 500)
+        insert_category_plan(groceries, 700, month_str(1))
+        insert_category_plan(groceries, 900, month_str(-2))
+        insert_category("Old lease", 2_000, active=0)
+        insert_spend_plan(annual_target=70_000)
+        assert bridge(client)["floor"] == 8_400
+
+    def test_no_floor_leaves_its_fields_null(self, client):
+        seed_bridge_portfolio()
+        insert_category("Fun", 800, is_mandatory=0)
+        insert_spend_plan(annual_target=100_000)
+        body = bridge(client)
+        assert body["floor"] is None
+        assert body["floor_source"] is None
+        assert body["floor_need"] is None
+        assert body["floor_coverage"] is None
+        assert body["floor_trigger"] is None
+        assert body["zone"] == "cut"
+
+    def test_floor_short_when_accessible_is_under_the_floor_need(self, client):
+        # Nine-and-a-bit years of a 100,000 floor is more than the
+        # 850,000 reachable: cutting to the floor still does not cross
+        # the bridge.
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=120_000, floor_annual=100_000)
+        body = bridge(client)
+        assert body["floor_coverage"] < 1
+        assert body["zone"] == "floor_short"
+
+    def test_a_covered_floor_leaves_the_plan_level_zone(self, client):
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=100_000, floor_annual=60_000)
         assert bridge(client)["zone"] == "cut"
