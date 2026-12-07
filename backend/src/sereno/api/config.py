@@ -32,6 +32,13 @@ class Assumption(BaseModel):
     staking_yield_pct: float | None
 
 
+# How the Guyton-Klinger anchor behaves once drawdown begins: fixed keeps
+# the entered initial_rate for good; stamp_at_drawdown replaces it with
+# the actual rate as of drawdown_start, the first time guardrails are
+# read on or after that date.
+AnchorMode = Literal["fixed", "stamp_at_drawdown"]
+
+
 class SpendPlan(BaseModel):
     id: int
     effective_date: date
@@ -41,6 +48,7 @@ class SpendPlan(BaseModel):
     # The effective-dated moment real drawdown begins, set once — staged
     # ahead of the date; NULL means drawdown has not been scheduled.
     drawdown_start: date | None
+    anchor_mode: AnchorMode
 
 
 class SocialSecurity(BaseModel):
@@ -65,6 +73,7 @@ class SpendPlanCreate(BaseModel):
     initial_rate: float | None = None
     guardrail_band: float = 0.20
     drawdown_start: date | None = None
+    anchor_mode: AnchorMode = "stamp_at_drawdown"
 
 
 class SocialSecurityCreate(BaseModel):
@@ -132,6 +141,10 @@ _SOCIAL_SECURITY_QUERY = (
     " WHERE rn = 1 ORDER BY person = 'you' DESC"
 )
 
+_SPEND_PLAN_COLUMNS = (
+    "id, effective_date, annual_target, initial_rate, guardrail_band, drawdown_start, anchor_mode"
+)
+
 _TAX_PARAM_COLUMNS = (
     "tax_year, filing_status, ltcg_0_ceiling, ltcg_15_ceiling, niit_rate,"
     " niit_threshold, state_treatment, std_deduction, ordinary_brackets,"
@@ -174,11 +187,7 @@ def get_assumptions(db: Db) -> Assumption | None:
 
 @router.get("/spend-plan")
 def get_spend_plan(db: Db) -> SpendPlan | None:
-    row = effective_row(
-        db,
-        "spend_plan",
-        "id, effective_date, annual_target, initial_rate, guardrail_band, drawdown_start",
-    )
+    row = effective_row(db, "spend_plan", _SPEND_PLAN_COLUMNS)
     return SpendPlan(**dict(row)) if row else None
 
 
@@ -220,21 +229,21 @@ def create_assumption(assumption: AssumptionCreate, db: Db) -> Assumption:
 @router.post("/spend-plan", status_code=201)
 def create_spend_plan(plan: SpendPlanCreate, db: Db) -> SpendPlan:
     cursor = db.execute(
-        "INSERT INTO spend_plan"
-        " (effective_date, annual_target, initial_rate, guardrail_band, drawdown_start)"
-        " VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO spend_plan (effective_date, annual_target, initial_rate,"
+        " guardrail_band, drawdown_start, anchor_mode)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
         (
             plan.effective_date.isoformat(),
             plan.annual_target,
             plan.initial_rate,
             plan.guardrail_band,
             plan.drawdown_start.isoformat() if plan.drawdown_start else None,
+            plan.anchor_mode,
         ),
     )
     db.commit()
     row = db.execute(
-        "SELECT id, effective_date, annual_target, initial_rate, guardrail_band, drawdown_start"
-        " FROM spend_plan WHERE id = ?",
+        f"SELECT {_SPEND_PLAN_COLUMNS} FROM spend_plan WHERE id = ?",
         (cursor.lastrowid,),
     ).fetchone()
     return SpendPlan(**dict(row))

@@ -1,0 +1,12 @@
+-- The anchor mode on the spend plan (issue #230). Since 0016 the first
+-- guardrails read on or after drawdown_start replaces initial_rate with
+-- spend ÷ investable as of that date. That forgives the run-up to
+-- drawdown: if the portfolio has fallen by then, the band recentres on
+-- the worse rate and the zone reads hold — and the period before
+-- drawdown is exactly when a concentrated portfolio does its damage.
+--
+-- anchor_mode makes the stamp a choice. 'fixed' keeps the entered
+-- initial_rate for good; 'stamp_at_drawdown' is the behaviour 0016
+-- introduced. Existing rows take the default, so nothing changes until
+-- a plan names 'fixed'. The API admits only the two spellings.
+ALTER TABLE spend_plan ADD COLUMN anchor_mode TEXT NOT NULL DEFAULT 'stamp_at_drawdown';
