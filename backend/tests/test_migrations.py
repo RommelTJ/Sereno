@@ -416,6 +416,27 @@ def test_anchor_mode_keeps_existing_plans_stamping_at_drawdown(conn, tmp_path):
     assert tuple(row) == (0.04, "stamp_at_drawdown")
 
 
+def test_bridge_settings_default_on_existing_plans(conn, tmp_path):
+    # A database migrated before 0024 existed holds plans with no bridge
+    # settings. They read no explicit floor — the mandatory envelopes
+    # stand in — and the default coverage thresholds: cut below 1.00
+    # (the plan is not covered at zero real growth), raise above 1.50.
+    for sql_file in sorted(MIGRATIONS_DIR.glob("*.sql")):
+        if sql_file.name < "0024":
+            (tmp_path / sql_file.name).write_text(sql_file.read_text())
+    migrate(conn, tmp_path)
+    conn.execute(
+        "INSERT INTO spend_plan (effective_date, annual_target) VALUES ('2026-08-26', 45000)"
+    )
+    migration = "0024_bridge_guardrail.sql"
+    (tmp_path / migration).write_text((MIGRATIONS_DIR / migration).read_text())
+    assert migrate(conn, tmp_path) == [migration]
+    row = conn.execute(
+        "SELECT floor_annual, bridge_raise_coverage, bridge_cut_coverage FROM spend_plan"
+    ).fetchone()
+    assert tuple(row) == (None, 1.5, 1.0)
+
+
 def test_spend_band_rows_require_a_real_version_and_the_core_fields(conn):
     conn.execute("PRAGMA foreign_keys = ON")
     migrate(conn)
