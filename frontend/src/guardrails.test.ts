@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import {
   anchorCopy,
   bridgeZoneCopy,
+  coverageMarkerLeftPct,
   drawdownStatus,
   formatCoverage,
   formatRate,
@@ -50,6 +51,38 @@ describe('markerLeftPct', () => {
 
   it('clamps runaway low rates inside the right edge', () => {
     expect(markerLeftPct(0.001, LOWER, UPPER)).toBe(98)
+  })
+})
+
+// The same three zones read from the bridge's side: coverage is good
+// when it is high, so the scale runs low-to-high and a short bridge
+// lands left, in Cut.
+describe('coverageMarkerLeftPct', () => {
+  const CUT = 1
+  const RAISE = 1.5
+
+  it('puts the cut threshold on the cut/hold boundary', () => {
+    expect(coverageMarkerLeftPct(CUT, CUT, RAISE)).toBeCloseTo(25)
+  })
+
+  it('puts the raise threshold on the hold/raise boundary', () => {
+    expect(coverageMarkerLeftPct(RAISE, CUT, RAISE)).toBeCloseTo(75)
+  })
+
+  it('centers coverage midway between the thresholds', () => {
+    expect(coverageMarkerLeftPct(1.25, CUT, RAISE)).toBeCloseTo(50)
+  })
+
+  it('lands a short bridge in the cut segment', () => {
+    expect(coverageMarkerLeftPct(0.92, CUT, RAISE)).toBeCloseTo(17)
+  })
+
+  it('clamps a far-short bridge inside the left edge', () => {
+    expect(coverageMarkerLeftPct(0.1, CUT, RAISE)).toBe(2)
+  })
+
+  it('clamps a far-over-covered bridge inside the right edge', () => {
+    expect(coverageMarkerLeftPct(6, CUT, RAISE)).toBe(98)
   })
 })
 
@@ -104,6 +137,13 @@ describe('spendBasisCopy', () => {
     expect(spendBasisCopy({ spend_source: 'target', spend_months: 2 })).toEqual({
       label: 'Planned spend',
       note: '2 of 12 months of spending history',
+    })
+  })
+
+  it('labels an annualized figure with the months behind it', () => {
+    expect(spendBasisCopy({ spend_source: 'annualized', spend_months: 5 })).toEqual({
+      label: 'Annualized spend',
+      note: 'annualized from 5 of 12 months',
     })
   })
 

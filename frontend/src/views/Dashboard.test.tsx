@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import NetWorthProvider from '../components/NetWorthProvider.tsx'
-import { markerLeftPct } from '../guardrails.ts'
+import { coverageMarkerLeftPct, markerLeftPct } from '../guardrails.ts'
 import {
   BRIDGE,
   BUDGET_MONTH,
@@ -188,7 +188,46 @@ describe('Spend guardrail card', () => {
     expect(status.parentElement).toHaveClass('text-red')
     expect(within(card).getByText('· bridge')).toBeInTheDocument()
     expect(within(card).queryByText('Hold steady')).not.toBeInTheDocument()
-    expect(within(card).getByText('3.00%')).toHaveClass('text-red')
+  })
+
+  it('shows the bridge coverage as the number when the bridge binds', async () => {
+    // One measure at a time: a cut verdict from the bridge sits over
+    // the bridge's own number, never over a rate that is holding.
+    stubDashboard({
+      '/api/guardrails': {
+        ...GUARDRAILS,
+        bridge: { ...BRIDGE, zone: 'cut', coverage: 0.92 },
+        binding: 'bridge',
+      },
+    })
+    renderDashboard()
+
+    const card = screen.getByRole('link', { name: /spend guardrail/i })
+    expect(await within(card).findByText('0.92×')).toHaveClass('text-red')
+    expect(within(card).getByText('bridge coverage')).toBeInTheDocument()
+    expect(within(card).queryByText('3.00%')).not.toBeInTheDocument()
+    expect(within(card).queryByText('withdrawal rate')).not.toBeInTheDocument()
+  })
+
+  it('places the marker on a coverage gauge when the bridge binds', async () => {
+    stubDashboard({
+      '/api/guardrails': {
+        ...GUARDRAILS,
+        bridge: { ...BRIDGE, zone: 'cut', coverage: 0.92 },
+        binding: 'bridge',
+      },
+    })
+    renderDashboard()
+
+    const card = screen.getByRole('link', { name: /spend guardrail/i })
+    await within(card).findByText('Cut ~10%')
+    // The rate (3.00%) sits mid-band; the marker follows the coverage
+    // against its own thresholds instead, into the cut segment.
+    const marker = within(card).getByTestId('guardrail-marker')
+    expect(marker.style.left).toBe(`${coverageMarkerLeftPct(0.92, 1, 1.5)}%`)
+    expect(marker.style.left).not.toBe(
+      `${markerLeftPct(0.03, 0.02352, 0.03528)}%`,
+    )
   })
 
   it('shows an uncovered floor from the bridge', async () => {
@@ -204,6 +243,10 @@ describe('Spend guardrail card', () => {
     const card = screen.getByRole('link', { name: /spend guardrail/i })
     const status = await within(card).findByText('Floor not covered')
     expect(status.parentElement).toHaveClass('text-red')
+    expect(within(card).getByText('0.40×')).toHaveClass('text-red')
+    expect(within(card).getByText('bridge coverage')).toBeInTheDocument()
+    const marker = within(card).getByTestId('guardrail-marker')
+    expect(marker.style.left).toBe(`${coverageMarkerLeftPct(0.4, 1, 1.5)}%`)
   })
 
   it('keeps the rate zone when the rate is the binding guardrail', async () => {
@@ -222,6 +265,9 @@ describe('Spend guardrail card', () => {
     const card = screen.getByRole('link', { name: /spend guardrail/i })
     expect(await within(card).findByText('Cut ~10%')).toBeInTheDocument()
     expect(within(card).queryByText('· bridge')).not.toBeInTheDocument()
+    expect(within(card).getByText('4.00%')).toBeInTheDocument()
+    expect(within(card).getByText('withdrawal rate')).toBeInTheDocument()
+    expect(within(card).queryByText('bridge coverage')).not.toBeInTheDocument()
   })
 
   it('keeps the rate zone when the two guardrails agree', async () => {
@@ -234,6 +280,10 @@ describe('Spend guardrail card', () => {
     const status = await within(card).findByText('Hold steady')
     expect(status.parentElement).toHaveClass('text-accent')
     expect(within(card).queryByText('· bridge')).not.toBeInTheDocument()
+    expect(within(card).getByText('3.00%')).toBeInTheDocument()
+    expect(within(card).getByText('withdrawal rate')).toBeInTheDocument()
+    const marker = within(card).getByTestId('guardrail-marker')
+    expect(marker.style.left).toBe(`${markerLeftPct(0.03, 0.02352, 0.03528)}%`)
   })
 })
 

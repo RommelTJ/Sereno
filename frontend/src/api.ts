@@ -177,13 +177,20 @@ export interface BudgetMonth {
 // data-start → the current month are entirely null — "no data", never
 // "spent nothing" — and the current month rides along flagged
 // provisional, since it undercounts until it closes. variance is
-// planned − actual: positive = under plan.
+// planned − (actual + fund_plan), positive = under plan: fund_plan is
+// the month's monthly-plan fund contributions, the saving the plan
+// budgets for, and the only fund flow the variance counts — a top-up
+// or a rollover is saving, never spending. fund_spent is the month's
+// fund-paid expense lines: with actual it makes total spending, the
+// rate guardrail's composition, and it never joins the variance.
 export interface BudgetYearMonth {
   month: string
   planned: number | null
   mandatory: number | null
   discretionary: number | null
   actual: number | null
+  fund_plan: number | null
+  fund_spent: number | null
   variance: number | null
   cumulative_variance: number | null
   funds_in: number | null
@@ -338,10 +345,11 @@ export interface Bridge {
 // GET /api/guardrails: the Guyton-Klinger engine evaluated at ?spend=
 // against the latest month's investable total. The default spend is the
 // trailing twelve complete months of actual spending once that much
-// history exists (spend_source 'actual'), the plan's annual target
-// until then ('target') — spend_months says how much history backs the
-// figure — and a ?spend= what-if reports 'what_if'. Before
-// drawdown_start (or while it is null) the zone is a readiness metric,
+// history exists (spend_source 'actual'); with three to eleven months,
+// the spending over those months annualized ('annualized'); the plan's
+// annual target below three ('target') — spend_months says how much
+// history backs the figure — and a ?spend= what-if reports 'what_if'.
+// Before drawdown_start (or while it is null) the zone is a readiness metric,
 // not a live trigger. initial_rate is the anchor in force: entered_rate
 // is the hand-set one, stamped_rate the one a drawdown stamp replaced
 // it with — null unless a stamp is in force. Null until a spend plan
@@ -352,7 +360,7 @@ export interface Guardrails {
   investable: number
   spend: number
   annual_target: number
-  spend_source: 'actual' | 'target' | 'what_if'
+  spend_source: 'actual' | 'annualized' | 'target' | 'what_if'
   spend_months: number
   drawdown_start: string | null
   rate: number

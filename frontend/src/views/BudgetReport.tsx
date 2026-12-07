@@ -4,6 +4,7 @@ import { fetchBudgetYear } from '../api.ts'
 import {
   formatSignedUsd,
   monthLabel,
+  spendSummary,
   varianceClass,
   yearOptions,
 } from '../budgetReport.ts'
@@ -41,6 +42,9 @@ function ReportRow({ row, index }: { row: BudgetYearMonth; index: number }) {
       </td>
       <td className={`${cell} font-semibold`}>
         {row.actual != null && formatUsd(row.actual)}
+      </td>
+      <td className={cell}>
+        {row.fund_plan != null && formatUsd(row.fund_plan)}
       </td>
       <td
         className={`${cell}${row.variance != null ? ` ${varianceClass(row.variance)}` : ''}`}
@@ -81,6 +85,25 @@ function FundsRow({ row, index }: { row: BudgetYearMonth; index: number }) {
         {net != null && formatUsd(net)}
       </td>
     </tr>
+  )
+}
+
+// What left the household, fund-paid purchases included, beside the
+// plan for the same months. Plain ink on purpose: this is the size of
+// the spending, not a second verdict on it.
+function TotalSpent({ report }: { report: BudgetYear }) {
+  const summary = spendSummary(report)
+  if (summary == null) return null
+  return (
+    <p
+      data-testid="report-total-spent"
+      className="num border-t border-hairline px-5.5 py-3.5 text-[12.5px] text-muted"
+    >
+      Total spent through {monthLabel(summary.through)}:{' '}
+      <span className="font-semibold text-ink">{formatUsd(summary.spent)}</span>
+      {summary.planned != null && <> · planned {formatUsd(summary.planned)}</>}{' '}
+      ({summary.months} {summary.months === 1 ? 'month' : 'months'})
+    </p>
   )
 }
 
@@ -139,6 +162,9 @@ function BudgetReport() {
                   Actual
                 </th>
                 <th className="px-3.5 py-2.5 text-right font-semibold">
+                  Fund plan
+                </th>
+                <th className="px-3.5 py-2.5 text-right font-semibold">
                   Variance
                 </th>
                 <th className="px-3.5 py-2.5 text-right font-bold text-ink">
@@ -153,6 +179,7 @@ function BudgetReport() {
             </tbody>
           </table>
         </div>
+        {report != null && <TotalSpent report={report} />}
       </section>
       {/* Saving and fund-paid spending, visible and netted — apart from
           the discipline numbers above, where a delivery-month draw would

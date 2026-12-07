@@ -11,9 +11,16 @@ across a buffer-to-portfolio transition where literal withdrawals
 would read 0% and then spike. Composition: discretionary spend plus
 fund outflows, never fund contributions — contributions are the
 smoothed plan, outflows the realisation, and counting both would
-double-count the same dollar. Until twelve complete months of history
-exist the target stands in, with spend_months telling the frontend
-how much history backs the figure. ?spend= tests a what-if level.
+double-count the same dollar. Short of twelve complete months of
+history the figure is annualized from the months that exist — the
+spending over them ÷ months × 12, the same composition — because a
+plan five months in and spending well above its target must not read
+as on target for another seven; one large fund-paid purchase carries
+such a figure, an honest reading of money that left, and it fades as
+the window fills. Below three complete months the target stands in:
+one or two months times twelve is too noisy to act on. spend_source
+names which of the three it is and spend_months how much history
+backs it. ?spend= tests a what-if level.
 
 The denominator excludes non-investable accounts on purpose, not as an
 artifact of flags: sinking-fund cash is an earmarked obligation, not a
@@ -86,6 +93,11 @@ Spend = Annotated[float | None, Query(gt=0)]
 
 TRAILING_MONTHS = 12
 
+# The fewest complete months worth annualizing.
+MIN_ANNUALIZE_MONTHS = 3
+
+SpendBasis = Literal["actual", "annualized", "target"]
+
 
 class Bridge(BaseModel):
     accessible: float
@@ -120,7 +132,7 @@ class Guardrails(BaseModel):
     investable: float
     spend: float
     annual_target: float
-    spend_source: Literal["actual", "target", "what_if"]
+    spend_source: SpendBasis | Literal["what_if"]
     spend_months: int
     drawdown_start: date | None
     rate: float
@@ -223,15 +235,21 @@ def _trailing_spend(db: sqlite3.Connection, window_start: str, window_end: str) 
 
 def _spend_basis(
     db: sqlite3.Connection, plan: SpendPlan, anchor: date
-) -> tuple[float, Literal["actual", "target"], int]:
+) -> tuple[float, SpendBasis, int]:
     """The default numerator as of the anchor date: trailing actual spend
     over the twelve complete months before the anchor's month once that
-    much history exists, the plan's annual target until then."""
+    much history exists; with at least three months, the spending over
+    the months that do exist, annualized; the plan's annual target
+    below that. The short window opens at data-start, so a covered
+    month with nothing logged is a month of zero spending."""
     anchor_month = _month_str(anchor, 0)
     months = _months_available(db, anchor_month)
     if months >= TRAILING_MONTHS:
         window_start = _month_str(anchor, TRAILING_MONTHS)
         return _trailing_spend(db, window_start, anchor_month), "actual", months
+    if months >= MIN_ANNUALIZE_MONTHS:
+        spent = _trailing_spend(db, _month_str(anchor, months), anchor_month)
+        return spent / months * TRAILING_MONTHS, "annualized", months
     return plan.annual_target, "target", months
 
 
@@ -404,7 +422,7 @@ def get_guardrails(db: Db, spend: Spend = None) -> Guardrails | None:
     if not investable or investable <= 0:
         return None
     resolved_spend, basis, spend_months = _spend_basis(db, plan, date.today())
-    source: Literal["actual", "target", "what_if"] = basis
+    source: SpendBasis | Literal["what_if"] = basis
     if spend is not None:
         tested_spend, source = spend, "what_if"
     else:

@@ -80,15 +80,21 @@ export interface SpendBasis {
   note: string | null
 }
 
-// The KPI label and history note for the resolved spend. The target
-// fallback always names how much history exists — a short window must
-// never be dressed up as a year of data.
+// The KPI label and history note for the resolved spend. The annualized
+// figure and the target fallback always name how much history exists —
+// a short window must never be dressed up as a year of data.
 export function spendBasisCopy(guardrails: {
-  spend_source: 'actual' | 'target' | 'what_if'
+  spend_source: 'actual' | 'annualized' | 'target' | 'what_if'
   spend_months: number
 }): SpendBasis {
   if (guardrails.spend_source === 'actual') {
     return { label: 'Trailing 12-mo spend', note: 'actual spending, last 12 months' }
+  }
+  if (guardrails.spend_source === 'annualized') {
+    return {
+      label: 'Annualized spend',
+      note: `annualized from ${guardrails.spend_months} of 12 months`,
+    }
   }
   if (guardrails.spend_source === 'target') {
     return {
@@ -166,6 +172,23 @@ export function zoneCopy(zone: Zone, spend: number): ZoneCopy {
 // "1.31274" → "1.31×" — coverage is accessible ÷ need, a multiple.
 export function formatCoverage(coverage: number): string {
   return `${coverage.toFixed(2)}×`
+}
+
+// The Dashboard card's gauge when the bridge binds: the same fixed
+// Cut | Hold | Raise zones (1:2:1), measured in coverage. Coverage is
+// good when it is high, so this scale runs low-to-high — the cut
+// threshold sits on the cut/hold boundary, the raise threshold on the
+// hold/raise one, and a short bridge lands left, in Cut.
+export function coverageMarkerLeftPct(
+  coverage: number,
+  cutCoverage: number,
+  raiseCoverage: number,
+): number {
+  const halfBand = (raiseCoverage - cutCoverage) / 2
+  const scaleLow = cutCoverage - halfBand
+  const scaleHigh = raiseCoverage + halfBand
+  const pct = ((coverage - scaleLow) / (scaleHigh - scaleLow)) * 100
+  return Math.max(2, Math.min(98, pct))
 }
 
 // The two bridge zones that read red: the plan is not covered, or not
