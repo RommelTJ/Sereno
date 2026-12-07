@@ -163,19 +163,18 @@ def _stamp_initial_rate(db: sqlite3.Connection, plan: SpendPlan) -> SpendPlan:
     if not investable or investable <= 0:
         return plan
     spend, _, _ = _spend_basis(db, plan, plan.drawdown_start)
+    # Every other setting is copied from the row being stamped, so a
+    # stamp moves the anchor and nothing else — a column the copy left
+    # out would silently reset to its default the day drawdown begins.
     db.execute(
         "INSERT INTO spend_plan (effective_date, annual_target, initial_rate,"
-        " guardrail_band, drawdown_start, initial_rate_stamped)"
-        " SELECT ?, ?, ?, ?, ?, 1 WHERE NOT EXISTS"
+        " guardrail_band, drawdown_start, initial_rate_stamped, anchor_mode,"
+        " floor_annual, bridge_raise_coverage, bridge_cut_coverage)"
+        " SELECT ?, annual_target, ?, guardrail_band, drawdown_start, 1, anchor_mode,"
+        " floor_annual, bridge_raise_coverage, bridge_cut_coverage"
+        " FROM spend_plan WHERE id = ? AND NOT EXISTS"
         " (SELECT 1 FROM spend_plan WHERE initial_rate_stamped = 1 AND effective_date >= ?)",
-        (
-            today.isoformat(),
-            plan.annual_target,
-            spend / investable,
-            plan.guardrail_band,
-            start,
-            start,
-        ),
+        (today.isoformat(), spend / investable, plan.id, start),
     )
     db.commit()
     return get_spend_plan(db) or plan
