@@ -80,15 +80,21 @@ export interface SpendBasis {
   note: string | null
 }
 
-// The KPI label and history note for the resolved spend. The target
-// fallback always names how much history exists — a short window must
-// never be dressed up as a year of data.
+// The KPI label and history note for the resolved spend. The annualized
+// figure and the target fallback always name how much history exists —
+// a short window must never be dressed up as a year of data.
 export function spendBasisCopy(guardrails: {
-  spend_source: 'actual' | 'target' | 'what_if'
+  spend_source: 'actual' | 'annualized' | 'target' | 'what_if'
   spend_months: number
 }): SpendBasis {
   if (guardrails.spend_source === 'actual') {
     return { label: 'Trailing 12-mo spend', note: 'actual spending, last 12 months' }
+  }
+  if (guardrails.spend_source === 'annualized') {
+    return {
+      label: 'Annualized spend',
+      note: `annualized from ${guardrails.spend_months} of 12 months`,
+    }
   }
   if (guardrails.spend_source === 'target') {
     return {
