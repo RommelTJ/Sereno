@@ -11,6 +11,7 @@ from datetime import date, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from sereno.api.sourcing import age_offsets, current_age
 from sereno.db.connection import connect
 from sereno.main import app
 from sereno.money import to_cents
@@ -77,11 +78,22 @@ def fetch_plans():
         conn.close()
 
 
-def insert_account(name, kind, *, is_investable=0):
+def insert_account(
+    name,
+    kind,
+    *,
+    is_investable=0,
+    withdrawal_priority=None,
+    access_age=None,
+    owner=None,
+    is_liability=0,
+    active=1,
+):
     return execute(
-        "INSERT INTO account (name, kind, tax_treatment, owner, is_liability, is_investable)"
-        " VALUES (?, ?, 'NONE', NULL, 0, ?)",
-        (name, kind, is_investable),
+        "INSERT INTO account (name, kind, tax_treatment, owner, is_liability, is_investable,"
+        " withdrawal_priority, access_age, active)"
+        " VALUES (?, ?, 'NONE', ?, ?, ?, ?, ?, ?)",
+        (name, kind, owner, is_liability, is_investable, withdrawal_priority, access_age, active),
     )
 
 
@@ -172,6 +184,7 @@ class TestGuardrails:
             "spend_source": "target",
             "spend_months": 0,
             "drawdown_start": None,
+            "bridge": None,
         }
 
     def test_spend_query_tests_a_what_if_level(self, client):
@@ -447,3 +460,181 @@ class TestAnchorRates:
         assert body["anchor_mode"] == "fixed"
         assert body["entered_rate"] == 0.05
         assert body["stamped_rate"] is None
+
+
+# The bridge runs on the planners' age axis, so its fixtures are stated
+# relative to the derived age: a gate 9.5 years out opens in the tenth
+# year from now, leaving the rest of this year plus nine full years.
+AGE = current_age(TODAY)
+GATE = AGE + 9.5
+UNLOCK_YEAR = TODAY.year + 10
+THIS_YEAR_LEFT = (13 - TODAY.month) / 12
+BRIDGE_YEARS = THIS_YEAR_LEFT + 9
+
+
+def seed_bridge_portfolio(gate=GATE, owner="you"):
+    """850,000 reachable — two ungated withdrawal tiers and two cash
+    accounts — beside a gated 401(k) and everything that is not
+    spendable money."""
+    insert_balance(insert_account("ETH", "eth", is_investable=1, withdrawal_priority=1), 300_000)
+    insert_balance(
+        insert_account("Brokerage", "brokerage_fund", is_investable=1, withdrawal_priority=2),
+        500_000,
+    )
+    insert_balance(
+        insert_account(
+            "401(k)",
+            "401k",
+            is_investable=1,
+            withdrawal_priority=3,
+            access_age=gate,
+            owner=owner,
+        ),
+        400_000,
+    )
+    insert_balance(insert_account("Chase checking", "cash"), 20_000)
+    insert_balance(insert_account("Cash Plus", "cash_plus"), 30_000)
+    insert_balance(insert_account("Home", "home"), 600_000)
+    insert_balance(insert_account("Car", "other"), 15_000)
+    insert_balance(insert_account("Mortgage", "mortgage", is_liability=1), 200_000)
+
+
+def bridge(client, **params):
+    return client.get("/api/guardrails", params=params).json()["bridge"]
+
+
+class TestBridge:
+    """The second guardrail: accessible assets against the spending due
+    before the first locked account opens. Null when no bucket is gated
+    — with nothing locked there is no bridge to cross."""
+
+    def test_null_when_no_account_is_gated(self, client):
+        insert_balance(
+            insert_account("ETH", "eth", is_investable=1, withdrawal_priority=1), 300_000
+        )
+        insert_balance(insert_account("Chase checking", "cash"), 20_000)
+        insert_spend_plan()
+        body = client.get("/api/guardrails").json()
+        assert body["investable"] == 300_000
+        assert body["bridge"] is None
+
+    def test_accessible_is_the_ungated_tiers_plus_cash(self, client):
+        # Cash is left out of investable on purpose — fund cash is an
+        # earmarked obligation — but it is bridge money and counts
+        # here. The gated 401(k), the home, the car and the mortgage
+        # do not.
+        seed_bridge_portfolio()
+        insert_spend_plan()
+        assert bridge(client)["accessible"] == 850_000
+
+    def test_an_inactive_account_is_not_accessible(self, client):
+        seed_bridge_portfolio()
+        insert_balance(insert_account("Old savings", "cash", active=0), 40_000)
+        insert_spend_plan()
+        assert bridge(client)["accessible"] == 850_000
+
+    def test_a_gated_cash_account_is_not_accessible(self, client):
+        seed_bridge_portfolio()
+        insert_balance(insert_account("Locked CD", "cash", access_age=GATE + 5), 40_000)
+        insert_spend_plan()
+        assert bridge(client)["accessible"] == 850_000
+
+    def test_each_account_counts_its_newest_balance(self, client):
+        seed_bridge_portfolio()
+        savings = insert_account("Savings", "cash")
+        insert_balance(savings, 90_000, f"{month_str(3)}-10")
+        insert_balance(savings, 10_000, f"{month_str(1)}-10")
+        insert_spend_plan()
+        assert bridge(client)["accessible"] == 860_000
+
+    def test_the_unlock_is_read_on_the_forecast_age_axis(self, client):
+        # The forecast first draws a 59.5-style gate in the year its
+        # owner reaches the next whole age, so that year is the unlock.
+        seed_bridge_portfolio()
+        insert_spend_plan()
+        body = bridge(client)
+        assert body["first_unlock_age"] == GATE
+        assert body["unlock_year"] == UNLOCK_YEAR
+        assert body["years_to_unlock"] == pytest.approx(BRIDGE_YEARS)
+
+    def test_a_spouse_gate_lands_on_the_callers_age_axis(self, client):
+        offset = age_offsets(TODAY)["spouse"]
+        seed_bridge_portfolio(gate=GATE + offset, owner="spouse")
+        insert_spend_plan()
+        body = bridge(client)
+        assert body["first_unlock_age"] == GATE
+        assert body["unlock_year"] == UNLOCK_YEAR
+
+    def test_the_earliest_gate_is_the_unlock(self, client):
+        seed_bridge_portfolio()
+        insert_balance(
+            insert_account(
+                "HSA", "hsa", is_investable=1, withdrawal_priority=4, access_age=GATE + 5
+            ),
+            50_000,
+        )
+        insert_spend_plan()
+        assert bridge(client)["first_unlock_age"] == GATE
+
+    def test_need_is_the_target_for_every_year_before_the_unlock(self, client):
+        # Zero real growth: the rest of this year plus nine full years.
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000)
+        assert bridge(client)["need"] == pytest.approx(70_000 * BRIDGE_YEARS)
+
+    def test_coverage_inside_the_thresholds_holds(self, client):
+        # 850,000 against nine-and-a-bit years of 70,000 covers the
+        # bridge between 1.21 and 1.34 times, whatever the month.
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000)
+        body = bridge(client)
+        need = 70_000 * BRIDGE_YEARS
+        assert body["coverage"] == pytest.approx(850_000 / need)
+        assert body["zone"] == "hold"
+        assert body["raise_coverage"] == 1.5
+        assert body["cut_coverage"] == 1.0
+        assert body["raise_trigger"] == pytest.approx(1.5 * need)
+        assert body["cut_trigger"] == pytest.approx(need)
+
+    def test_cuts_when_the_plan_is_not_covered(self, client):
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=100_000)
+        assert bridge(client)["zone"] == "cut"
+
+    def test_raises_when_the_bridge_is_covered_with_room(self, client):
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=45_000)
+        assert bridge(client)["zone"] == "raise"
+
+    def test_the_thresholds_come_from_the_plan(self, client):
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000, bridge_raise_coverage=1.2, bridge_cut_coverage=0.9)
+        body = bridge(client)
+        assert body["zone"] == "raise"
+        assert body["raise_coverage"] == 1.2
+        assert body["cut_coverage"] == 0.9
+        assert body["cut_trigger"] == pytest.approx(0.9 * 70_000 * BRIDGE_YEARS)
+
+    def test_the_triggers_are_labelled_with_the_year_they_hold_for(self, client):
+        # The need falls every year as the unlock approaches, so a
+        # trigger is this year's level, never a permanent safe one.
+        seed_bridge_portfolio()
+        insert_spend_plan()
+        assert bridge(client)["trigger_year"] == TODAY.year
+
+    def test_null_once_the_first_gate_has_opened(self, client):
+        seed_bridge_portfolio(gate=AGE - 0.5)
+        insert_spend_plan()
+        assert client.get("/api/guardrails").json()["bridge"] is None
+
+    def test_null_in_the_year_the_gate_opens(self, client):
+        seed_bridge_portfolio(gate=AGE)
+        insert_spend_plan()
+        assert client.get("/api/guardrails").json()["bridge"] is None
+
+    def test_the_rate_guardrail_is_unchanged_beside_the_bridge(self, client):
+        # Two measures, two denominators: investable still counts the
+        # locked 401(k) and still leaves cash out.
+        seed_bridge_portfolio()
+        insert_spend_plan()
+        assert client.get("/api/guardrails").json()["investable"] == 1_200_000
