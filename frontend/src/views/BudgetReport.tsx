@@ -42,6 +42,9 @@ function ReportRow({ row, index }: { row: BudgetYearMonth; index: number }) {
       <td className={`${cell} font-semibold`}>
         {row.actual != null && formatUsd(row.actual)}
       </td>
+      <td className={cell}>
+        {row.fund_plan != null && formatUsd(row.fund_plan)}
+      </td>
       <td
         className={`${cell}${row.variance != null ? ` ${varianceClass(row.variance)}` : ''}`}
       >
@@ -137,6 +140,9 @@ function BudgetReport() {
                 </th>
                 <th className="px-3.5 py-2.5 text-right font-semibold">
                   Actual
+                </th>
+                <th className="px-3.5 py-2.5 text-right font-semibold">
+                  Fund plan
                 </th>
                 <th className="px-3.5 py-2.5 text-right font-semibold">
                   Variance

@@ -177,13 +177,17 @@ export interface BudgetMonth {
 // data-start → the current month are entirely null — "no data", never
 // "spent nothing" — and the current month rides along flagged
 // provisional, since it undercounts until it closes. variance is
-// planned − actual: positive = under plan.
+// planned − (actual + fund_plan), positive = under plan: fund_plan is
+// the month's monthly-plan fund contributions, the saving the plan
+// budgets for, and the only fund flow the variance counts — a top-up
+// or a rollover is saving, never spending.
 export interface BudgetYearMonth {
   month: string
   planned: number | null
   mandatory: number | null
   discretionary: number | null
   actual: number | null
+  fund_plan: number | null
   variance: number | null
   cumulative_variance: number | null
   funds_in: number | null
