@@ -240,12 +240,18 @@ const blankReportMonth = (month: string) => ({
   mandatory: null,
   discretionary: null,
   actual: null,
+  fund_plan: null,
   variance: null,
   cumulative_variance: null,
   funds_in: null,
   funds_out: null,
   provisional: false,
 })
+
+// Every data month saves the same $500 through its fund plans — part of
+// the $8,000 monthly plan, and counted in the variance beside the
+// envelope spending.
+const FUND_PLAN = 500
 
 const reportMonth = (
   month: string,
@@ -262,7 +268,8 @@ const reportMonth = (
   mandatory,
   discretionary,
   actual: mandatory + discretionary,
-  variance: planned - (mandatory + discretionary),
+  fund_plan: FUND_PLAN,
+  variance: planned - (mandatory + discretionary) - FUND_PLAN,
   cumulative_variance: cumulative,
   funds_in: fundsIn,
   funds_out: fundsOut,
@@ -278,11 +285,11 @@ export const BUDGET_YEAR = {
   months: [
     blankReportMonth('2025-01'),
     blankReportMonth('2025-02'),
-    reportMonth('2025-03', 7500, 4200, 2800, 500, 800, -500),
-    reportMonth('2025-04', 7500, 4300, 3900, -200, 500),
-    reportMonth('2025-05', 7500, 3600, 2500, 1200, 0),
-    reportMonth('2025-06', 7500, 4000, 2850, 1850, 1000, -3000),
-    reportMonth('2025-07', 7500, 1500, 900, 6950, 250, 0, true),
+    reportMonth('2025-03', 8000, 4200, 2800, 500, 800, -500),
+    reportMonth('2025-04', 8000, 4300, 3900, -200, 500),
+    reportMonth('2025-05', 8000, 3600, 2500, 1200, 500),
+    reportMonth('2025-06', 8000, 4000, 2850, 1850, 1000, -3000),
+    reportMonth('2025-07', 8000, 1500, 900, 6950, 500, 0, true),
     blankReportMonth('2025-08'),
     blankReportMonth('2025-09'),
     blankReportMonth('2025-10'),
