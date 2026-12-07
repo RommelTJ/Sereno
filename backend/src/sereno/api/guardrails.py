@@ -34,8 +34,12 @@ earmarked cash is what pays for the spending it is earmarked for. Its
 numerator looks forward instead of back: the spending due from today
 through the last year before the first gate opens, summed at zero real
 growth on the forecast's own year axis — the unlock year is the one in
-which the forecast first lets the bucket be drawn. Null when no bucket
-is gated, and once the first gate has opened.
+which the forecast first lets the bucket be drawn. Each of those years
+takes its amount from the saved spend bands, falling back to the
+plan's target, so a cost the schedule dates into the future — health
+premiums once employer cover ends — is counted today instead of after
+it has been paid for a year. Null when no bucket is gated, and once
+the first gate has opened.
 
 Null until a spend plan with an initial rate and at least one balance
 month exist — the frontend shows an empty state, matching the config
@@ -44,6 +48,7 @@ GETs.
 
 import math
 import sqlite3
+from collections.abc import Callable
 from datetime import date
 from typing import Annotated, Literal
 
@@ -52,6 +57,7 @@ from pydantic import BaseModel
 
 from sereno.api.config import AnchorMode, SpendPlan, get_spend_plan
 from sereno.api.sourcing import current_age, first_unlock_age, load_buckets
+from sereno.api.spend_bands import effective_schedule
 from sereno.db.connection import get_db
 from sereno.engine.guardrails import (
     BridgeZone,
@@ -261,6 +267,21 @@ def _anchor_rates(db: sqlite3.Connection, plan: SpendPlan) -> tuple[float | None
     return (entered["initial_rate"] if entered else None), plan.initial_rate
 
 
+def _planned_spend(db: sqlite3.Connection, plan: SpendPlan) -> Callable[[int], float]:
+    """What the plan spends in a calendar year, in today's dollars: the
+    saved band covering it, else the annual target — the forecast's own
+    rule for the schedule."""
+    schedule = effective_schedule(db)
+
+    def amount_for(year: int) -> float:
+        for band in schedule:
+            if band.start_year <= year and (band.end_year is None or year <= band.end_year):
+                return band.annual_amount
+        return plan.annual_target
+
+    return amount_for
+
+
 def _bridge(db: sqlite3.Connection, plan: SpendPlan) -> Bridge | None:
     """The bridge reading, or None when there is no bridge to cross:
     nothing is gated, the first gate has already opened, or no spending
@@ -273,9 +294,7 @@ def _bridge(db: sqlite3.Connection, plan: SpendPlan) -> Bridge | None:
     unlock_year = today.year + math.ceil(gate) - current_age(today)
     if unlock_year <= today.year:
         return None
-    need = bridge_need(
-        today=today, unlock_year=unlock_year, amount_for=lambda year: plan.annual_target
-    )
+    need = bridge_need(today=today, unlock_year=unlock_year, amount_for=_planned_spend(db, plan))
     if need <= 0:
         return None
     ungated = sum(bucket.balance for bucket in buckets if bucket.access_age is None)
