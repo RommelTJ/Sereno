@@ -42,11 +42,15 @@ def insert_spend_plan(
     guardrail_band=0.20,
     drawdown_start=None,
     anchor_mode="stamp_at_drawdown",
+    floor_annual=None,
+    bridge_raise_coverage=1.5,
+    bridge_cut_coverage=1.0,
 ):
     return execute(
         "INSERT INTO spend_plan (effective_date, annual_target, initial_rate,"
-        " guardrail_band, drawdown_start, anchor_mode)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
+        " guardrail_band, drawdown_start, anchor_mode, floor_annual,"
+        " bridge_raise_coverage, bridge_cut_coverage)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             TODAY.isoformat(),
             annual_target,
@@ -54,6 +58,9 @@ def insert_spend_plan(
             guardrail_band,
             drawdown_start,
             anchor_mode,
+            floor_annual,
+            bridge_raise_coverage,
+            bridge_cut_coverage,
         ),
     )
 
@@ -63,7 +70,8 @@ def fetch_plans():
     try:
         return conn.execute(
             "SELECT effective_date, annual_target, initial_rate, guardrail_band,"
-            " drawdown_start, initial_rate_stamped FROM spend_plan ORDER BY id"
+            " drawdown_start, initial_rate_stamped, anchor_mode, floor_annual,"
+            " bridge_raise_coverage, bridge_cut_coverage FROM spend_plan ORDER BY id"
         ).fetchall()
     finally:
         conn.close()
@@ -347,6 +355,27 @@ class TestInitialRateStamp:
         insert_expense(9000, month_str(1))
         body = client.get("/api/guardrails").json()
         assert body["initial_rate"] == 36000 / 1_000_000
+
+    def test_the_stamp_carries_the_bridge_settings_forward(self, client):
+        # The stamp is a whole new plan row. Anything it did not copy
+        # would silently fall back to its default the day drawdown
+        # begins — the floor gone, the thresholds reset.
+        seed_portfolio()
+        insert_spend_plan(
+            drawdown_start=FIRST_OF_MONTH,
+            floor_annual=30000,
+            bridge_raise_coverage=1.4,
+            bridge_cut_coverage=0.9,
+        )
+        for months_back in range(1, 13):
+            insert_expense(3000, month_str(months_back))
+        client.get("/api/guardrails")
+        _, stamp = fetch_plans()
+        assert stamp["initial_rate_stamped"] == 1
+        assert stamp["floor_annual"] == 30000
+        assert stamp["bridge_raise_coverage"] == 1.4
+        assert stamp["bridge_cut_coverage"] == 0.9
+        assert stamp["anchor_mode"] == "stamp_at_drawdown"
 
     def test_a_fixed_anchor_never_stamps(self, client):
         # anchor_mode fixed keeps the entered rate for good: drawdown has
