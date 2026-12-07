@@ -41,8 +41,11 @@ premiums once employer cover ends — is counted today instead of after
 it has been paid for a year. Coverage is reported at two levels: that
 plan, and the floor — the plan's floor_annual, or the mandatory
 envelopes' planned amounts × 12 when none was entered — because below
-the floor's own need a spending cut no longer fixes the bridge. Null
-when no bucket is gated, and once the first gate has opened.
+the floor's own need a spending cut no longer fixes the bridge. A
+?spend= what-if reads here as it does in the forecast — live at this
+overall level — so the whole schedule scales by spend over the plan's
+target; the floor is not a spending choice and stays put. Null when no
+bucket is gated, and once the first gate has opened.
 
 Null until a spend plan with an initial rate and at least one balance
 month exist — the frontend shows an empty state, matching the config
@@ -291,17 +294,23 @@ def _anchor_rates(db: sqlite3.Connection, plan: SpendPlan) -> tuple[float | None
     return (entered["initial_rate"] if entered else None), plan.initial_rate
 
 
-def _planned_spend(db: sqlite3.Connection, plan: SpendPlan) -> Callable[[int], float]:
+def _planned_spend(
+    db: sqlite3.Connection, plan: SpendPlan, spend: float | None
+) -> Callable[[int], float]:
     """What the plan spends in a calendar year, in today's dollars: the
     saved band covering it, else the annual target — the forecast's own
-    rule for the schedule."""
+    rule for the schedule. A what-if spend is the forecast's too: the
+    baseline becomes that level and every band scales by it over the
+    target, so the schedule keeps its shape at another overall level."""
     schedule = effective_schedule(db)
+    baseline = plan.annual_target if spend is None else spend
+    factor = spend / plan.annual_target if spend is not None and plan.annual_target else 1.0
 
     def amount_for(year: int) -> float:
         for band in schedule:
             if band.start_year <= year and (band.end_year is None or year <= band.end_year):
-                return band.annual_amount
-        return plan.annual_target
+                return band.annual_amount * factor
+        return baseline
 
     return amount_for
 
@@ -321,7 +330,7 @@ def _floor(
     return None, None
 
 
-def _bridge(db: sqlite3.Connection, plan: SpendPlan) -> Bridge | None:
+def _bridge(db: sqlite3.Connection, plan: SpendPlan, spend: float | None) -> Bridge | None:
     """The bridge reading, or None when there is no bridge to cross:
     nothing is gated, the first gate has already opened, or no spending
     is due before it."""
@@ -333,7 +342,9 @@ def _bridge(db: sqlite3.Connection, plan: SpendPlan) -> Bridge | None:
     unlock_year = today.year + math.ceil(gate) - current_age(today)
     if unlock_year <= today.year:
         return None
-    need = bridge_need(today=today, unlock_year=unlock_year, amount_for=_planned_spend(db, plan))
+    need = bridge_need(
+        today=today, unlock_year=unlock_year, amount_for=_planned_spend(db, plan, spend)
+    )
     if need <= 0:
         return None
     floor, floor_source = _floor(db, plan, today)
@@ -417,5 +428,5 @@ def get_guardrails(db: Db, spend: Spend = None) -> Guardrails | None:
         raise_trigger=decision.raise_trigger,
         cut_trigger=decision.cut_trigger,
         four_percent_spend=0.04 * investable,
-        bridge=_bridge(db, plan),
+        bridge=_bridge(db, plan, spend),
     )
