@@ -45,7 +45,9 @@ the floor's own need a spending cut no longer fixes the bridge. A
 ?spend= what-if reads here as it does in the forecast — live at this
 overall level — so the whole schedule scales by spend over the plan's
 target; the floor is not a spending choice and stays put. Null when no
-bucket is gated, and once the first gate has opened.
+bucket is gated, and once the first gate has opened. binding names
+whichever of the two guardrails reads stricter, so neither screen has
+to rank zones itself.
 
 Null until a spend plan with an initial rate and at least one balance
 month exist — the frontend shows an empty state, matching the config
@@ -66,8 +68,10 @@ from sereno.api.sourcing import current_age, first_unlock_age, load_buckets
 from sereno.api.spend_bands import effective_schedule
 from sereno.db.connection import get_db
 from sereno.engine.guardrails import (
+    Binding,
     BridgeZone,
     Zone,
+    binding_guardrail,
     bridge_need,
     evaluate_bridge,
     evaluate_guardrails,
@@ -135,6 +139,9 @@ class Guardrails(BaseModel):
     cut_trigger: float
     four_percent_spend: float
     bridge: Bridge | None
+    # Whichever of the two reads stricter; null when they agree or
+    # there is no bridge.
+    binding: Binding | None
 
 
 # Cash the withdrawal tiers do not already hold: active, unlocked asset
@@ -403,6 +410,7 @@ def get_guardrails(db: Db, spend: Spend = None) -> Guardrails | None:
     else:
         tested_spend = resolved_spend
     entered_rate, stamped_rate = _anchor_rates(db, plan)
+    bridge = _bridge(db, plan, spend)
     decision = evaluate_guardrails(
         spend=tested_spend,
         investable=investable,
@@ -428,5 +436,6 @@ def get_guardrails(db: Db, spend: Spend = None) -> Guardrails | None:
         raise_trigger=decision.raise_trigger,
         cut_trigger=decision.cut_trigger,
         four_percent_spend=0.04 * investable,
-        bridge=_bridge(db, plan, spend),
+        bridge=bridge,
+        binding=binding_guardrail(decision.zone, bridge.zone if bridge else None),
     )

@@ -55,6 +55,21 @@ def evaluate_guardrails(
     )
 
 
+# Which of the two guardrails is the stricter, strictest zone first.
+Binding = Literal["rate", "bridge"]
+
+_STRICTNESS: dict[BridgeZone, int] = {"raise": 0, "hold": 1, "cut": 2, "floor_short": 3}
+
+
+def binding_guardrail(rate_zone: Zone, bridge_zone: BridgeZone | None) -> Binding | None:
+    """The guardrail whose zone is the stricter — the one a decision
+    has to respect, since room to raise on one measure is not room to
+    raise. None when they agree, or when there is no bridge to read."""
+    if bridge_zone is None or bridge_zone == rate_zone:
+        return None
+    return "bridge" if _STRICTNESS[bridge_zone] > _STRICTNESS[rate_zone] else "rate"
+
+
 @dataclass(frozen=True)
 class BridgeDecision:
     coverage: float
