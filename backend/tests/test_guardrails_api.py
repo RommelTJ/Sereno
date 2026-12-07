@@ -499,6 +499,20 @@ def seed_bridge_portfolio(gate=GATE, owner="you"):
     insert_balance(insert_account("Mortgage", "mortgage", is_liability=1), 200_000)
 
 
+def insert_spend_bands(*bands):
+    """One saved schedule version effective today: (start, end, amount)
+    rows, end None for an open-ended band."""
+    version = execute(
+        "INSERT INTO spend_band_version (effective_date) VALUES (?)", (TODAY.isoformat(),)
+    )
+    for start_year, end_year, annual_amount in bands:
+        execute(
+            "INSERT INTO spend_band (version_id, start_year, end_year, annual_amount)"
+            " VALUES (?, ?, ?, ?)",
+            (version, start_year, end_year, annual_amount),
+        )
+
+
 def bridge(client, **params):
     return client.get("/api/guardrails", params=params).json()["bridge"]
 
@@ -638,3 +652,45 @@ class TestBridge:
         seed_bridge_portfolio()
         insert_spend_plan()
         assert client.get("/api/guardrails").json()["investable"] == 1_200_000
+
+
+class TestBridgeSpendBands:
+    """Each bridge year takes its amount from the saved spend bands,
+    falling back to the target — so a cost the schedule dates into the
+    future is counted now, not once it has been paid for a year."""
+
+    def test_a_banded_year_takes_the_band_amount(self, client):
+        # Three years of 100,000 inside a 70,000 plan: 30,000 more need
+        # for each of exactly those years.
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000)
+        insert_spend_bands((TODAY.year + 2, TODAY.year + 4, 100_000))
+        assert bridge(client)["need"] == pytest.approx(70_000 * BRIDGE_YEARS + 3 * 30_000)
+
+    def test_a_band_on_the_current_year_is_prorated_like_the_target(self, client):
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000)
+        insert_spend_bands((TODAY.year, TODAY.year, 82_000))
+        assert bridge(client)["need"] == pytest.approx(82_000 * THIS_YEAR_LEFT + 70_000 * 9)
+
+    def test_an_open_ended_band_runs_to_the_unlock_and_no_further(self, client):
+        # From the sixth year on: five bridge years, then the unlock
+        # year, which is never charged.
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000)
+        insert_spend_bands((TODAY.year + 5, None, 90_000))
+        assert bridge(client)["need"] == pytest.approx(70_000 * BRIDGE_YEARS + 5 * 20_000)
+
+    def test_a_band_after_the_unlock_changes_nothing(self, client):
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000)
+        insert_spend_bands((UNLOCK_YEAR, UNLOCK_YEAR + 10, 150_000))
+        assert bridge(client)["need"] == pytest.approx(70_000 * BRIDGE_YEARS)
+
+    def test_the_zone_follows_the_banded_need(self, client):
+        # The flat 70,000 plan holds; the same plan with a scheduled
+        # step to 110,000 does not cover the bridge.
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000)
+        insert_spend_bands((TODAY.year + 1, None, 110_000))
+        assert bridge(client)["zone"] == "cut"
