@@ -37,13 +37,24 @@ def execute(sql, params):
 
 
 def insert_spend_plan(
-    annual_target=45000, initial_rate=0.0294, guardrail_band=0.20, drawdown_start=None
+    annual_target=45000,
+    initial_rate=0.0294,
+    guardrail_band=0.20,
+    drawdown_start=None,
+    anchor_mode="stamp_at_drawdown",
 ):
     return execute(
-        "INSERT INTO spend_plan"
-        " (effective_date, annual_target, initial_rate, guardrail_band, drawdown_start)"
-        " VALUES (?, ?, ?, ?, ?)",
-        (TODAY.isoformat(), annual_target, initial_rate, guardrail_band, drawdown_start),
+        "INSERT INTO spend_plan (effective_date, annual_target, initial_rate,"
+        " guardrail_band, drawdown_start, anchor_mode)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            TODAY.isoformat(),
+            annual_target,
+            initial_rate,
+            guardrail_band,
+            drawdown_start,
+            anchor_mode,
+        ),
     )
 
 
@@ -333,6 +344,20 @@ class TestInitialRateStamp:
         insert_expense(9000, month_str(1))
         body = client.get("/api/guardrails").json()
         assert body["initial_rate"] == 36000 / 1_000_000
+
+    def test_a_fixed_anchor_never_stamps(self, client):
+        # anchor_mode fixed keeps the entered rate for good: drawdown has
+        # begun and a year of actuals says 2.40%, but the band stays
+        # centred on the 5% that was typed, and no row is appended.
+        seed_portfolio()
+        insert_spend_plan(initial_rate=0.05, drawdown_start=FIRST_OF_MONTH, anchor_mode="fixed")
+        for months_back in range(1, 13):
+            insert_expense(3000, month_str(months_back))
+        body = client.get("/api/guardrails").json()
+        assert body["initial_rate"] == 0.05
+        assert body["lower"] == 0.05 * 0.80
+        assert body["upper"] == 0.05 * 1.20
+        assert len(fetch_plans()) == 1
 
     def test_the_stamp_waits_for_balances_as_of_drawdown(self, client):
         # Every balance postdates the drawdown month, so there is no
