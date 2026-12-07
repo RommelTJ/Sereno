@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import type { Account, Guardrails as GuardrailsData } from '../api.ts'
 import { fetchAccounts, fetchGuardrails } from '../api.ts'
 import {
+  anchorCopy,
   drawdownStatus,
   formatRate,
   hasInvestableAccount,
@@ -137,6 +138,7 @@ function Guardrails() {
           </Kpi>
           <div className="ml-auto self-center text-right text-[11.5px] text-muted-2">
             <p>Guyton-Klinger ±{Math.round(guardrails.band * 100)}%</p>
+            <p>{anchorCopy(guardrails)}</p>
             <p>4% ceiling {formatUsd(guardrails.four_percent_spend)}</p>
             <p>{drawdownStatus(guardrails.drawdown_start, todayIso())}</p>
           </div>

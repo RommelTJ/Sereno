@@ -1,7 +1,7 @@
 // Typed client for the backend API. Shapes mirror the pydantic models in
 // backend/src/sereno/api/balances.py, budget.py, and funds.py.
 
-import type { Zone } from './guardrails.ts'
+import type { AnchorMode, Zone } from './guardrails.ts'
 
 // GET /api/health: the version is the backend package's own — derived
 // from its pyproject.toml — so it reports what is actually deployed.
@@ -305,8 +305,10 @@ export interface Mortgage {
 // until then ('target') — spend_months says how much history backs the
 // figure — and a ?spend= what-if reports 'what_if'. Before
 // drawdown_start (or while it is null) the zone is a readiness metric,
-// not a live trigger. Null until a spend plan with an initial rate and
-// a balance month exist.
+// not a live trigger. initial_rate is the anchor in force: entered_rate
+// is the hand-set one, stamped_rate the one a drawdown stamp replaced
+// it with — null unless a stamp is in force. Null until a spend plan
+// with an initial rate and a balance month exist.
 export interface Guardrails {
   investable: number
   spend: number
@@ -316,6 +318,9 @@ export interface Guardrails {
   drawdown_start: string | null
   rate: number
   initial_rate: number
+  anchor_mode: AnchorMode
+  entered_rate: number | null
+  stamped_rate: number | null
   band: number
   lower: number
   upper: number

@@ -9,6 +9,11 @@ import { formatUsd } from './ledger.ts'
 
 export type Zone = 'cut' | 'hold' | 'raise'
 
+// How the anchor behaves at drawdown: 'fixed' keeps the entered rate
+// for good; 'stamp_at_drawdown' replaces it with the actual rate the
+// first time guardrails are read on or after drawdown_start.
+export type AnchorMode = 'fixed' | 'stamp_at_drawdown'
+
 // The engine's null can mean missing config/balances or an empty
 // portfolio; the accounts tell those apart. With no active investable
 // account, no amount of config or balances lights Guardrails up.
@@ -99,6 +104,26 @@ export function drawdownStatus(drawdownStart: string | null, today: string): str
   return isReadiness(drawdownStart, today)
     ? "Readiness — drawdown hasn't started"
     : `Live — drawdown since ${drawdownStart}`
+}
+
+// The header's anchor line: the rate the band is centred on and how it
+// got there. A stamp names the entered rate it replaced, so a stamp
+// that loosened the band is visible instead of silent.
+export function anchorCopy(guardrails: {
+  initial_rate: number
+  anchor_mode: AnchorMode
+  entered_rate: number | null
+  stamped_rate: number | null
+}): string {
+  if (guardrails.stamped_rate != null) {
+    const stamped = `Anchor ${formatRate(guardrails.stamped_rate)} stamped at drawdown`
+    return guardrails.entered_rate != null
+      ? `${stamped} · entered ${formatRate(guardrails.entered_rate)}`
+      : stamped
+  }
+  const mode =
+    guardrails.anchor_mode === 'fixed' ? 'fixed' : 'stamps at drawdown'
+  return `Anchor ${formatRate(guardrails.initial_rate)} · ${mode}`
 }
 
 export interface ZoneCopy {
