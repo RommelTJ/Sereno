@@ -49,7 +49,10 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   `GET /api/guardrails` (muted until a spend plan exists) — the status
   wearing a muted "· readiness" suffix until drawdown begins, since
   before that date the zone reports where you'd land, not a live
-  trigger — and the
+  trigger. The card shows the worse of the two guardrails: when the
+  bridge is the binding one its zone replaces the rate's, marked
+  "· bridge" and coloring the whole card, so a holding rate never
+  reads green over a bridge that is short — and the
   Longevity card shows the live verdict, the resolved spend, and the
   projected age-100 balance from `GET /api/forecast` (muted until the
   forecast's inputs exist) — every dashboard card now reads the API.
@@ -359,7 +362,24 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   while the slider is dragged — and the header names the drawdown
   status: "Readiness — drawdown hasn't started" before the plan's
   drawdown date (the zone is a report card, not a live trigger),
-  "Live — drawdown since …" after. The slider's bounds derive from the
+  "Live — drawdown since …" after. Beside it the anchor line names the
+  rate the band is centred on and how it got there: "· fixed",
+  "· stamps at drawdown", or, once a stamp has landed, the stamped rate
+  with the entered one it replaced, so a stamp that loosened the band
+  is visible. Below the main card, when an account is gated, the
+  "Bridge to age N" card shows the second guardrail from the same
+  response: accessible assets, the spending due before the unlock with
+  its horizon ("9.3 years to 2036, at zero growth"), and coverage —
+  colored by zone, with the floor's coverage under it — then its own
+  banner (the bridge is covered / trim ~10% / room to raise ~10% /
+  even floor spending is not covered, where a cut no longer fixes it),
+  and trigger cards naming the accessible-asset level where each zone
+  flips, the floor's among them with its amount and source. A note
+  under them says the levels are for the current year only: the
+  spending still due falls every year, so they are not permanent safe
+  levels. Whichever guardrail reads stricter wears a "Binding" badge
+  on its banner, and the slider re-evaluates both. The slider's
+  bounds derive from the
   band edges and widen to the resolved spend, so both rails stay
   reachable whatever the portfolio, plan, and actuals are. Until a
   spend plan and balances exist, the view links to the Assumptions card
@@ -506,7 +526,9 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   progress already are. Below them sit the Envelopes card, the
   Assumptions summary
   (return, inflation, ETH growth, the staking yield, planned spend, the
-  at-retirement initial withdrawal rate, and the guardrail band), the Social Security
+  at-retirement initial withdrawal rate, the guardrail band, the
+  drawdown start, the anchor mode, and the bridge floor and
+  thresholds), the Social Security
   panel (You/Spouse $/mo and start age), and the latest year's tax
   parameters (LTCG ceilings, NIIT, standard deduction, ordinary
   brackets — or, where the year has none, an amber "no ordinary
@@ -544,6 +566,14 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   then Guardrails reports a readiness zone, and when the date arrives
   the anchor rate is stamped from actuals. An unrelated save carries
   the stored date forward, and blanking it clears the schedule. The
+  Anchor select chooses whether that stamp happens: "Stamps at
+  drawdown", or "Fixed" to keep the entered rate for good. Three more
+  fields set the bridge guardrail: Floor $ / yr — the spending the
+  household cannot go below, blank to let the mandatory envelopes
+  stand in — and the two coverage thresholds, "Bridge cut below ×" and
+  "Bridge raise above ×", blank falling back to 1.00 and 1.50. All of
+  them ride on every save, so revising one value never resets the
+  others. The
   Mortgage card
   links the liability account — only liabilities are offered, since an
   asset carries no loan — and takes the rate as a percentage for the
