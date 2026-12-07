@@ -396,6 +396,26 @@ def test_drawdown_start_joins_the_spend_plan(conn):
     assert tuple(row) == ("2026-08-26", 45000, 0.0294, 0.2, "2028-01-01", 0)
 
 
+def test_anchor_mode_keeps_existing_plans_stamping_at_drawdown(conn, tmp_path):
+    # A database migrated before 0023 existed holds plans that never
+    # named an anchor mode. They keep today's behaviour — the anchor is
+    # re-stamped from actuals when drawdown begins — so nothing changes
+    # until someone sets the mode to fixed.
+    for sql_file in sorted(MIGRATIONS_DIR.glob("*.sql")):
+        if sql_file.name < "0023":
+            (tmp_path / sql_file.name).write_text(sql_file.read_text())
+    migrate(conn, tmp_path)
+    conn.execute(
+        "INSERT INTO spend_plan (effective_date, annual_target, initial_rate)"
+        " VALUES ('2026-08-26', 45000, 0.04)"
+    )
+    migration = "0023_anchor_mode.sql"
+    (tmp_path / migration).write_text((MIGRATIONS_DIR / migration).read_text())
+    assert migrate(conn, tmp_path) == [migration]
+    row = conn.execute("SELECT initial_rate, anchor_mode FROM spend_plan").fetchone()
+    assert tuple(row) == (0.04, "stamp_at_drawdown")
+
+
 def test_spend_band_rows_require_a_real_version_and_the_core_fields(conn):
     conn.execute("PRAGMA foreign_keys = ON")
     migrate(conn)

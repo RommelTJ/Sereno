@@ -185,6 +185,7 @@ class TestGetSpendPlan:
             "initial_rate": 0.0294,
             "guardrail_band": 0.2,
             "drawdown_start": None,
+            "anchor_mode": "stamp_at_drawdown",
         }
 
     def test_a_future_dated_row_does_not_win_yet(self, client):
@@ -358,6 +359,42 @@ class TestPostSpendPlan:
         )
         assert response.status_code == 201
         assert response.json()["drawdown_start"] is None
+
+    def test_stores_a_fixed_anchor_mode(self, client):
+        # fixed keeps the entered initial_rate for good, where
+        # stamp_at_drawdown re-stamps it from actuals at drawdown_start.
+        response = client.post(
+            "/api/spend-plan",
+            json={
+                "effective_date": TODAY.isoformat(),
+                "annual_target": 48000,
+                "initial_rate": 0.04,
+                "anchor_mode": "fixed",
+            },
+        )
+        assert response.status_code == 201
+        assert response.json()["anchor_mode"] == "fixed"
+        assert client.get("/api/spend-plan").json()["anchor_mode"] == "fixed"
+
+    def test_an_omitted_anchor_mode_stamps_at_drawdown(self, client):
+        response = client.post(
+            "/api/spend-plan",
+            json={"effective_date": TODAY.isoformat(), "annual_target": 48000},
+        )
+        assert response.status_code == 201
+        assert response.json()["anchor_mode"] == "stamp_at_drawdown"
+
+    def test_rejects_an_unknown_anchor_mode(self, client):
+        response = client.post(
+            "/api/spend-plan",
+            json={
+                "effective_date": TODAY.isoformat(),
+                "annual_target": 48000,
+                "anchor_mode": "floating",
+            },
+        )
+        assert response.status_code == 422
+        assert count_rows("spend_plan") == 0
 
 
 class TestPostSocialSecurity:
