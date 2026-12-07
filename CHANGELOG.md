@@ -4,6 +4,65 @@ Newest first. Each entry says what changed and why it was worth
 changing; the version it names is the one in the README header and
 in `GET /api/health`.
 
+v3.31.0 — Three spending readings say what they mean. One rule runs
+through the first and the third: saving is never spending, and money
+counts once, when it leaves the household. First, the Budget report
+compared the whole plan against part of the spending. Since v3.19.0
+made `actual` lifestyle-only, a purchase saved for over years no
+longer lands in its delivery month — but `planned` is still the whole
+`annual_target / 12`, which also budgets for the monthly fund plans,
+so a household with a $6,500.00 monthly plan, $1,000.00 of it fund
+plans, that spent $6,000.00 from its envelopes read $500.00 under
+plan every month when it was $500.00 over. `GET /api/budget-year` now
+carries `fund_plan`, the calendar month's `'monthly_plan'` fund
+entries, and `variance` and `cumulative_variance` compare `planned`
+against `actual` plus it. Every other inflow stays out: a top-up or a
+rollover is a windfall or leftover being saved, and counting it would
+read a saved $10,000.00 bonus as $10,000.00 of spending, then count
+the money a second time once the fund is drawn as income and spent
+through the envelopes. `actual`, `mandatory` and `discretionary` keep
+their definitions, so a delivery-month draw still stays out of the
+monthly variance, and the Funds flow table is unchanged. The table
+gains a Fund plan column beside the variance, so the sum can be
+checked across the row, and the Dashboard's Budget report card
+follows, since it reads the cumulative variance. The rows also carry
+`fund_spent`, the month's fund-paid expense lines, and under the
+table the report now says what was spent in total: "Total spent
+through Jun: $31,650.00 · planned $32,000.00 (4 months)", envelope
+spending plus fund-paid purchases through the last complete month,
+beside the plan for the same months. It is the rate guardrail's
+composition, informational rather than a second variance, and summed
+from expense lines instead of `funds_out`, which also nets the draws
+that became income rows. Second, the Dashboard's Spend guardrail card
+mixed two measures: with the bridge binding it took its status from
+the bridge but kept the withdrawal rate as its number and marked the
+rate gauge, so a rate inside its band sat in the green segment under
+a cut verdict. When `binding` is `bridge` the card is now the
+bridge's throughout — the number is its coverage ("0.92×", labeled
+"bridge coverage"), and the gauge is a coverage gauge with
+`cut_coverage` and `raise_coverage` on the zone boundaries and the
+marker at `coverage`; an uncovered floor reads the same way, and
+otherwise the card is unchanged. Third, the rate guardrail ignored
+the actuals it had: until twelve complete months existed the
+numerator was `annual_target`, so a plan five months in and spending
+well above its target read as on target for another seven — the
+period right after retiring, when the reading matters most. With
+three to eleven complete months the numerator is now the spending
+over those months ÷ months × 12, same composition (envelope spending
+plus fund-paid spending, never contributions), `spend_source` reports
+`annualized`, and the Guardrails screen says "annualized from 5 of 12
+months". Below three months the target still stands in — one or two
+months times twelve is too noisy to act on — and with twelve or more
+nothing changes. A known consequence: one large fund-paid purchase
+carries a short window, so four months at $8,000.00 and one at
+$26,000.00 annualize to $139,200.00, against $96,000.00 without it;
+that is an honest reading of money that left, and it fades as the
+window fills. The drawdown stamp resolves its numerator the same way,
+so a stamp that lands with three to eleven months of history uses the
+annualized figure where it used the target. The bridge guardrail's
+`need` is untouched: it is summed from the plan, never from actuals
+(issue #233).
+
 v3.30.0 — Guardrails gain a second, bridge guardrail, and the anchor
 can stay where it was entered. The rate guardrail asks whether total
 spending is sustainable against the investable portfolio, but for an
