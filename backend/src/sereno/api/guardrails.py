@@ -24,11 +24,25 @@ raise/cut trigger portfolios (spend ÷ rail) drift as actual spending
 moves instead of standing still; the twelve-month window damps this,
 and it is expected, not a bug.
 
+The bridge block is a second guardrail beside that one, for the
+question the rate cannot answer before the retirement accounts unlock:
+does the money reachable today last until they do? Its denominator is
+the opposite of investable on both counts. It leaves out every account
+with an access_age, since locked money cannot fund the bridge, and it
+counts cash, since the bridge is a liquidity measure and the same
+earmarked cash is what pays for the spending it is earmarked for. Its
+numerator looks forward instead of back: the spending due from today
+through the last year before the first gate opens, summed at zero real
+growth on the forecast's own year axis — the unlock year is the one in
+which the forecast first lets the bucket be drawn. Null when no bucket
+is gated, and once the first gate has opened.
+
 Null until a spend plan with an initial rate and at least one balance
 month exist — the frontend shows an empty state, matching the config
 GETs.
 """
 
+import math
 import sqlite3
 from datetime import date
 from typing import Annotated, Literal
@@ -37,8 +51,15 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 from sereno.api.config import AnchorMode, SpendPlan, get_spend_plan
+from sereno.api.sourcing import current_age, first_unlock_age, load_buckets
 from sereno.db.connection import get_db
-from sereno.engine.guardrails import Zone, evaluate_guardrails
+from sereno.engine.guardrails import (
+    BridgeZone,
+    Zone,
+    bridge_need,
+    evaluate_bridge,
+    evaluate_guardrails,
+)
 from sereno.money import to_dollars
 
 router = APIRouter()
@@ -48,6 +69,27 @@ Db = Annotated[sqlite3.Connection, Depends(get_db)]
 Spend = Annotated[float | None, Query(gt=0)]
 
 TRAILING_MONTHS = 12
+
+
+class Bridge(BaseModel):
+    accessible: float
+    # The earliest gate on the caller's age axis, the calendar year the
+    # forecast first draws it, and the years of spending still ahead of
+    # it — the current year counted by its months not yet complete.
+    first_unlock_age: float
+    unlock_year: int
+    years_to_unlock: float
+    need: float
+    coverage: float
+    raise_coverage: float
+    cut_coverage: float
+    zone: BridgeZone
+    # The accessible-asset levels where the zone flips — for
+    # trigger_year only. The need falls every year as the unlock
+    # approaches, so these are never permanent safe levels.
+    raise_trigger: float
+    cut_trigger: float
+    trigger_year: int
 
 
 class Guardrails(BaseModel):
@@ -72,6 +114,25 @@ class Guardrails(BaseModel):
     raise_trigger: float
     cut_trigger: float
     four_percent_spend: float
+    bridge: Bridge | None
+
+
+# Cash the withdrawal tiers do not already hold: active, unlocked asset
+# accounts of a cash kind, each at its newest balance row from any
+# month — the reading the sourcing buckets take, so the two halves of
+# accessible are measured the same way.
+_ACCESSIBLE_CASH = """
+    SELECT COALESCE(SUM(b.balance_usd), 0)
+    FROM account a
+    JOIN (
+        SELECT account_id, balance_usd, ROW_NUMBER() OVER (
+            PARTITION BY account_id ORDER BY as_of_date DESC, id DESC
+        ) AS rn
+        FROM balance_entry
+    ) b ON b.account_id = a.id AND b.rn = 1
+    WHERE a.kind IN ('cash', 'cash_plus') AND a.active = 1 AND a.is_liability = 0
+      AND a.access_age IS NULL AND a.withdrawal_priority IS NULL
+"""
 
 
 def _latest_investable(db: sqlite3.Connection, on_or_before: str | None = None) -> float | None:
@@ -200,6 +261,48 @@ def _anchor_rates(db: sqlite3.Connection, plan: SpendPlan) -> tuple[float | None
     return (entered["initial_rate"] if entered else None), plan.initial_rate
 
 
+def _bridge(db: sqlite3.Connection, plan: SpendPlan) -> Bridge | None:
+    """The bridge reading, or None when there is no bridge to cross:
+    nothing is gated, the first gate has already opened, or no spending
+    is due before it."""
+    buckets = load_buckets(db)
+    gate = first_unlock_age(buckets)
+    if gate is None:
+        return None
+    today = date.today()
+    unlock_year = today.year + math.ceil(gate) - current_age(today)
+    if unlock_year <= today.year:
+        return None
+    need = bridge_need(
+        today=today, unlock_year=unlock_year, amount_for=lambda year: plan.annual_target
+    )
+    if need <= 0:
+        return None
+    ungated = sum(bucket.balance for bucket in buckets if bucket.access_age is None)
+    accessible = ungated + to_dollars(db.execute(_ACCESSIBLE_CASH).fetchone()[0])
+    decision = evaluate_bridge(
+        accessible=accessible,
+        need=need,
+        floor_need=None,
+        raise_coverage=plan.bridge_raise_coverage,
+        cut_coverage=plan.bridge_cut_coverage,
+    )
+    return Bridge(
+        accessible=accessible,
+        first_unlock_age=gate,
+        unlock_year=unlock_year,
+        years_to_unlock=unlock_year - today.year - (today.month - 1) / 12,
+        need=need,
+        coverage=decision.coverage,
+        raise_coverage=plan.bridge_raise_coverage,
+        cut_coverage=plan.bridge_cut_coverage,
+        zone=decision.zone,
+        raise_trigger=decision.raise_trigger,
+        cut_trigger=decision.cut_trigger,
+        trigger_year=today.year,
+    )
+
+
 @router.get("/guardrails")
 def get_guardrails(db: Db, spend: Spend = None) -> Guardrails | None:
     plan = get_spend_plan(db)
@@ -243,4 +346,5 @@ def get_guardrails(db: Db, spend: Spend = None) -> Guardrails | None:
         raise_trigger=decision.raise_trigger,
         cut_trigger=decision.cut_trigger,
         four_percent_spend=0.04 * investable,
+        bridge=_bridge(db, plan),
     )
