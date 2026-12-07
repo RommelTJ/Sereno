@@ -241,6 +241,7 @@ const blankReportMonth = (month: string) => ({
   discretionary: null,
   actual: null,
   fund_plan: null,
+  fund_spent: null,
   variance: null,
   cumulative_variance: null,
   funds_in: null,
@@ -269,6 +270,9 @@ const reportMonth = (
   discretionary,
   actual: mandatory + discretionary,
   fund_plan: FUND_PLAN,
+  // Every draw in this fixture paid for an expense, so what left the
+  // funds is what was spent from them.
+  fund_spent: Math.abs(fundsOut),
   variance: planned - (mandatory + discretionary) - FUND_PLAN,
   cumulative_variance: cumulative,
   funds_in: fundsIn,

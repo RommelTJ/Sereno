@@ -118,6 +118,63 @@ describe('Budget report table', () => {
   })
 })
 
+describe('Total spent', () => {
+  it('shows total spending beside the plan for the same months', async () => {
+    stubApi({ '/api/budget-year': BUDGET_YEAR })
+    render(<BudgetReport />)
+
+    // Envelope spending plus what the funds paid for, through June —
+    // July is still in progress.
+    expect(await screen.findByTestId('report-total-spent')).toHaveTextContent(
+      'Total spent through Jun: $31,650.00 · planned $32,000.00 (4 months)',
+    )
+  })
+
+  it('reads as information, not as a second variance', async () => {
+    stubApi({ '/api/budget-year': BUDGET_YEAR })
+    render(<BudgetReport />)
+
+    const total = await screen.findByTestId('report-total-spent')
+    expect(total.querySelector('.text-red-text')).toBeNull()
+    expect(total.querySelector('.text-accent')).toBeNull()
+  })
+
+  it('names a single month in the singular', async () => {
+    const months = BUDGET_YEAR.months.filter(
+      (row) => row.actual == null || row.month === '2025-03',
+    )
+    stubApi({ '/api/budget-year': { ...BUDGET_YEAR, months } })
+    render(<BudgetReport />)
+
+    expect(await screen.findByTestId('report-total-spent')).toHaveTextContent(
+      'Total spent through Mar: $7,500.00 · planned $8,000.00 (1 month)',
+    )
+  })
+
+  it('drops the planned total when a counted month has no plan', async () => {
+    const months = BUDGET_YEAR.months.map((row) =>
+      row.month === '2025-03' ? { ...row, planned: null, variance: null } : row,
+    )
+    stubApi({ '/api/budget-year': { ...BUDGET_YEAR, months } })
+    render(<BudgetReport />)
+
+    expect(await screen.findByTestId('report-total-spent')).toHaveTextContent(
+      'Total spent through Jun: $31,650.00 (4 months)',
+    )
+  })
+
+  it('is absent before any month has closed', async () => {
+    const months = BUDGET_YEAR.months.filter(
+      (row) => row.actual == null || row.provisional,
+    )
+    stubApi({ '/api/budget-year': { ...BUDGET_YEAR, months } })
+    render(<BudgetReport />)
+
+    await screen.findAllByTestId('report-row')
+    expect(screen.queryByTestId('report-total-spent')).not.toBeInTheDocument()
+  })
+})
+
 describe('Funds flow table', () => {
   it('renders one row per month with in, out, and net', async () => {
     stubApi({ '/api/budget-year': BUDGET_YEAR })
