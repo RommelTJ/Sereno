@@ -25,6 +25,8 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   from `GET /api/budget-year` — "$1,850 under plan (4 months)", green
   under plan and red over, always through the last complete month, since
   the in-progress one undercounts — linking to the Budget report view.
+  The variance counts the monthly fund plans beside the envelope
+  spending, so the card reads against the whole plan.
   Recent
   activity lists the full current month — spending, income, and fund
   entries merged newest first — as emoji-tile rows with signed amounts
@@ -49,10 +51,16 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   `GET /api/guardrails` (muted until a spend plan exists) — the status
   wearing a muted "· readiness" suffix until drawdown begins, since
   before that date the zone reports where you'd land, not a live
-  trigger. The card shows the worse of the two guardrails: when the
-  bridge is the binding one its zone replaces the rate's, marked
-  "· bridge" and coloring the whole card, so a holding rate never
-  reads green over a bridge that is short — and the
+  trigger. The card shows the worse of the two guardrails, one
+  measure at a time: when the bridge is the binding one the whole card
+  is the bridge's — the number is its coverage ("0.92×", labeled
+  "bridge coverage"), the gauge is a coverage gauge with the cut
+  threshold on the cut/hold boundary and the raise threshold on the
+  hold/raise one, the marker sits at the coverage, and the zone is
+  marked "· bridge" — so a verdict never sits over the other
+  guardrail's number, and a rate inside its band is never marked in
+  the green segment under a cut that came from the bridge. An
+  uncovered floor reads the same way — and the
   Longevity card shows the live verdict, the resolved spend, and the
   projected age-100 balance from `GET /api/forecast` (muted until the
   forecast's inputs exist) — every dashboard card now reads the API.
@@ -260,8 +268,19 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   discretionary, actual (semibold, the sum of the split: lifestyle
   spend, only discretionary-funded category lines — a fund-funded
   one-off's delivery-month draw stays out, its lifestyle cost having
-  been incurred as the fund was saved), variance, and cumulative
+  been incurred as the fund was saved), fund plan (the month's
+  monthly-plan fund contributions), variance, and cumulative
   variance, variances signed and colored (green under plan, red over).
+  The variance is planned − actual − fund plan: the plan budgets for
+  that saving, so it is counted, and the column sits beside the
+  variance so the sum can be checked across the row. Top-ups and
+  rollovers stay out — saving is never spending. Under the table a
+  line reads "Total spent through Jun: $31,650.00 · planned $32,000.00
+  (4 months)": envelope spending plus what the funds paid for, through
+  the last complete month, beside the plan for the same months. It is
+  the money that left the household — the rate guardrail's composition
+  — in plain ink, information rather than a second variance, and the
+  planned half is left out when a counted month has no plan.
   Below it, a Funds flow table shows the same months' fund activity
   apart from the discipline numbers: In (monthly-plan, top-up, and
   rollover contributions; a release reads negative), Out (the net of
@@ -357,9 +376,11 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   slider that re-evaluates everything server-side at each level, and
   raise/cut trigger cards naming the portfolio levels where the next
   rule fires. The spend KPI is labeled by what it measures — "Trailing
-  12-mo spend" over actual spending, "Planned spend" with an
-  N-of-12-months note while history is still short, "What-if spend"
-  while the slider is dragged — and the header names the drawdown
+  12-mo spend" over actual spending, "Annualized spend" with an
+  "annualized from 5 of 12 months" note once three complete months
+  exist, "Planned spend" with an N-of-12-months note below that,
+  "What-if spend" while the slider is dragged — and the header names
+  the drawdown
   status: "Readiness — drawdown hasn't started" before the plan's
   drawdown date (the zone is a report card, not a live trigger),
   "Live — drawdown since …" after. Beside it the anchor line names the

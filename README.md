@@ -42,9 +42,10 @@ whole thing in plain SQL.
 
 - **Spending guardrails** — Guyton-Klinger withdrawal-rate bands (Cut / Hold / Raise)
   around your at-retirement anchor rate, measured against the trailing year of
-  *actual* spending once a year of history exists (the planned target stands in
-  until then, labeled), with a live spend slider and explicit raise/cut trigger
-  portfolios. A drawdown-start date turns the zone from a readiness check into
+  *actual* spending once a year of history exists — annualized from the months
+  that do exist once there are three, with the planned target standing in
+  before that, each labeled — with a live spend slider and explicit raise/cut
+  trigger portfolios. A drawdown-start date turns the zone from a readiness check into
   a live control and stamps the anchor rate from actuals the moment real
   drawdown begins — or, with the anchor set to fixed, leaves the entered rate
   in place so a fall on the way to drawdown is not forgiven. A second, bridge
@@ -54,7 +55,8 @@ whole thing in plain SQL.
   schedule at zero growth, reports coverage at the plan and at a spending
   floor, and names the accessible-asset level where each zone flips, for the
   current year only. Whichever guardrail reads stricter is called out, and the
-  Dashboard card shows the worse of the two.
+  Dashboard card shows the worse of the two — as that guardrail's own number
+  and gauge, never one's verdict over the other's figure.
 - **Withdrawal sourcing** — a tax-aware sequencing waterfall: fill the spending gap by
   selling ETH to exhaustion first — free of federal tax inside the 0%
   long-term-capital-gains headroom, then at 15% on the gain, measured against

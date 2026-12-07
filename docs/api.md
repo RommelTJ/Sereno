@@ -277,13 +277,30 @@ The budget slice:
   (actual split by the line's category flag — mandatory is the spend
   that can't be cut, discretionary everything else, uncategorized lines
   included, since a line only lands on the mandatory side by saying so;
-  the two sum to actual), `variance` (planned − actual, positive =
-  under plan), `cumulative_variance`, the within-year running total,
-  and the month's funds flow: `funds_in` (the calendar month's
+  the two sum to actual), `fund_plan` (the calendar month's
+  `'monthly_plan'` fund entries — the saving the plan budgets for),
+  `variance` (planned − (actual + `fund_plan`), positive = under
+  plan), `cumulative_variance`, the within-year running total,
+  `fund_spent` (the month's `funded_from='fund'` expense lines by
+  their `budget_month`), and the month's funds flow: `funds_in` (the
+  calendar month's
   monthly-plan, top-up, and rollover fund entries — a release reads
   negative) and `funds_out` (the net of its `'spend'`-source entries,
   so a draw's compensating correction cancels and an edit or delete
-  never distorts the flow). Hand-entered NULL-source restatements touch
+  never distorts the flow). `planned` is the whole monthly plan, fund
+  plans included, so the variance counts those contributions beside
+  the envelope spending: a $6,500 monthly plan, $1,000 of it fund
+  plans, with $6,000 spent from the envelopes is $500 over, where
+  planned − actual alone would read $500 under every month. No other
+  inflow joins it — a top-up or a rollover is a windfall or leftover
+  being saved, and saving is never spending: counting it would read a
+  saved bonus as a blown month, and would count the money twice once
+  the fund is drawn as income and spent through the envelopes.
+  `actual` + `fund_spent` is total spending, the rate guardrail's own
+  composition; it is informational and never part of the variance. It
+  is summed from expense lines rather than read off `funds_out`,
+  because `funds_out` also nets the draws that became income rows.
+  Hand-entered NULL-source restatements touch
   neither flow, and one response feeds both the plan-vs-actual table
   and the funds-flow table below it. Months outside data-start (the
   first logged expense's budget month, echoed as `data_start`) → the
@@ -557,10 +574,19 @@ The guardrails slice (the first Plan engine):
   funding source is deliberately ignored so the measure stays
   continuous when spending shifts from a pre-funded cash buffer to
   portfolio sales, where literal withdrawals would read 0% and then
-  spike. Until twelve complete months of history exist the plan's
-  `annual_target` stands in; `spend_source` (`actual` / `target` /
-  `what_if`) and `spend_months` label the figure so a short window is
-  never dressed up as a year of data. `?spend=` evaluates a what-if
+  spike. With three to eleven complete months of history the figure
+  is annualized instead — the spending over those months ÷ months ×
+  12, same composition, counted from the first logged expense's month
+  so a quiet month inside the window is a month of zero — because a
+  plan five months in and spending well above its target must not
+  read as on target for another seven. One large fund-paid purchase
+  carries a short window: four months at $8,000 and one at $26,000
+  annualize to $139,200, an honest reading of money that left, and it
+  fades as the window fills. Below three complete months the plan's
+  `annual_target` stands in, one or two months times twelve being too
+  noisy to act on; `spend_source` (`actual` / `annualized` / `target`
+  / `what_if`) and `spend_months` label the figure so a short window
+  is never dressed up as a year of data. `?spend=` evaluates a what-if
   level. The denominator excludes non-investable cash on purpose:
   sinking-fund balances are earmarked obligations, not retirement
   assets, so a buffer set aside for near-term spending never counts as
@@ -570,7 +596,9 @@ The guardrails slice (the first Plan engine):
   `drawdown_start` (set once, usually staged ahead) marks when real
   drawdown begins: before it the zone is a readiness metric, and the
   first read on or after the date appends a stamped plan row whose
-  `initial_rate` is the actual rate *as of that date* — deterministic
+  `initial_rate` is the actual rate *as of that date* — its numerator
+  resolved like the reading's, so a stamp that lands with three to
+  eleven months of history uses the annualized figure — deterministic
   however late the server first looks, effective the day it lands so
   it out-resolves the row that scheduled it, exactly once, with a
   later hand revision always winning. The stamp copies every other
