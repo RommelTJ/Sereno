@@ -4,6 +4,7 @@ import { fetchBudgetYear } from '../api.ts'
 import {
   formatSignedUsd,
   monthLabel,
+  spendSummary,
   varianceClass,
   yearOptions,
 } from '../budgetReport.ts'
@@ -87,6 +88,25 @@ function FundsRow({ row, index }: { row: BudgetYearMonth; index: number }) {
   )
 }
 
+// What left the household, fund-paid purchases included, beside the
+// plan for the same months. Plain ink on purpose: this is the size of
+// the spending, not a second verdict on it.
+function TotalSpent({ report }: { report: BudgetYear }) {
+  const summary = spendSummary(report)
+  if (summary == null) return null
+  return (
+    <p
+      data-testid="report-total-spent"
+      className="num border-t border-hairline px-5.5 py-3.5 text-[12.5px] text-muted"
+    >
+      Total spent through {monthLabel(summary.through)}:{' '}
+      <span className="font-semibold text-ink">{formatUsd(summary.spent)}</span>
+      {summary.planned != null && <> · planned {formatUsd(summary.planned)}</>}{' '}
+      ({summary.months} {summary.months === 1 ? 'month' : 'months'})
+    </p>
+  )
+}
+
 function BudgetReport() {
   const [report, setReport] = useState<BudgetYear | null>(null)
   // Locked from the first (current-year) response, so picking an older
@@ -159,6 +179,7 @@ function BudgetReport() {
             </tbody>
           </table>
         </div>
+        {report != null && <TotalSpent report={report} />}
       </section>
       {/* Saving and fund-paid spending, visible and netted — apart from
           the discipline numbers above, where a delivery-month draw would

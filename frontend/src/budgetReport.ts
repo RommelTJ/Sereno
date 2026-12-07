@@ -30,3 +30,36 @@ export function yearOptions(report: BudgetYear): number[] {
   }
   return years
 }
+
+export interface SpendSummary {
+  spent: number
+  planned: number | null
+  months: number
+  through: string
+}
+
+// Total spending through the last complete month: envelope spending
+// plus what the funds paid for, the money that actually left the
+// household. Informational, beside the planned total for the same
+// months — which is left out when any counted month has no plan, since
+// a plan over fewer months would not be a comparison. The in-progress
+// month never counts: it undercounts until it closes.
+export function spendSummary(report: BudgetYear): SpendSummary | null {
+  const complete = report.months.filter(
+    (row) => !row.provisional && row.actual != null,
+  )
+  const last = complete.at(-1)
+  if (last == null) return null
+  const everyMonthPlanned = complete.every((row) => row.planned != null)
+  return {
+    spent: complete.reduce(
+      (sum, row) => sum + (row.actual ?? 0) + (row.fund_spent ?? 0),
+      0,
+    ),
+    planned: everyMonthPlanned
+      ? complete.reduce((sum, row) => sum + (row.planned ?? 0), 0)
+      : null,
+    months: complete.length,
+    through: last.month,
+  }
+}

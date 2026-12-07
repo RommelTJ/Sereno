@@ -180,7 +180,9 @@ export interface BudgetMonth {
 // planned − (actual + fund_plan), positive = under plan: fund_plan is
 // the month's monthly-plan fund contributions, the saving the plan
 // budgets for, and the only fund flow the variance counts — a top-up
-// or a rollover is saving, never spending.
+// or a rollover is saving, never spending. fund_spent is the month's
+// fund-paid expense lines: with actual it makes total spending, the
+// rate guardrail's composition, and it never joins the variance.
 export interface BudgetYearMonth {
   month: string
   planned: number | null
@@ -188,6 +190,7 @@ export interface BudgetYearMonth {
   discretionary: number | null
   actual: number | null
   fund_plan: number | null
+  fund_spent: number | null
   variance: number | null
   cumulative_variance: number | null
   funds_in: number | null
