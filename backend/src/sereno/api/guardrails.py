@@ -137,8 +137,13 @@ def _stamp_initial_rate(db: sqlite3.Connection, plan: SpendPlan) -> SpendPlan:
     scheduled it. Set once: the append is fenced on no stamped row since
     drawdown_start (atomically, so racing reads stamp a single row), and
     a later hand revision out-resolves the stamp by insertion order. With
-    no balance month on or before drawdown_start yet, the stamp waits."""
+    no balance month on or before drawdown_start yet, the stamp waits.
+    A plan whose anchor_mode is fixed never stamps: the entered rate is
+    the anchor for good, so a portfolio that fell on the way to drawdown
+    still reads against the rate the plan was built on."""
     today = date.today()
+    if plan.anchor_mode == "fixed":
+        return plan
     if plan.drawdown_start is None or plan.drawdown_start > today:
         return plan
     start = plan.drawdown_start.isoformat()
