@@ -38,8 +38,11 @@ which the forecast first lets the bucket be drawn. Each of those years
 takes its amount from the saved spend bands, falling back to the
 plan's target, so a cost the schedule dates into the future — health
 premiums once employer cover ends — is counted today instead of after
-it has been paid for a year. Null when no bucket is gated, and once
-the first gate has opened.
+it has been paid for a year. Coverage is reported at two levels: that
+plan, and the floor — the plan's floor_annual, or the mandatory
+envelopes' planned amounts × 12 when none was entered — because below
+the floor's own need a spending cut no longer fixes the bridge. Null
+when no bucket is gated, and once the first gate has opened.
 
 Null until a spend plan with an initial rate and at least one balance
 month exist — the frontend shows an empty state, matching the config
@@ -87,6 +90,13 @@ class Bridge(BaseModel):
     years_to_unlock: float
     need: float
     coverage: float
+    # The floor level: the annual amount, where it came from, and the
+    # same need and coverage measured at it. All null when the plan has
+    # no floor and no envelope is marked mandatory.
+    floor: float | None
+    floor_source: Literal["plan", "mandatory"] | None
+    floor_need: float | None
+    floor_coverage: float | None
     raise_coverage: float
     cut_coverage: float
     zone: BridgeZone
@@ -95,6 +105,7 @@ class Bridge(BaseModel):
     # approaches, so these are never permanent safe levels.
     raise_trigger: float
     cut_trigger: float
+    floor_trigger: float | None
     trigger_year: int
 
 
@@ -138,6 +149,19 @@ _ACCESSIBLE_CASH = """
     ) b ON b.account_id = a.id AND b.rn = 1
     WHERE a.kind IN ('cash', 'cash_plus') AND a.active = 1 AND a.is_liability = 0
       AND a.access_age IS NULL AND a.withdrawal_priority IS NULL
+"""
+
+
+# A year of the spending that cannot be cut: every active mandatory
+# envelope at its plan in force this month. Cents, like the plans.
+_MANDATORY_MONTHLY = """
+    SELECT COALESCE(SUM((
+        SELECT p.planned FROM category_plan p
+        WHERE p.category_id = c.id AND p.effective_month <= ?
+        ORDER BY p.effective_month DESC, p.id DESC LIMIT 1
+    )), 0)
+    FROM category c
+    WHERE c.is_mandatory = 1 AND c.active = 1
 """
 
 
@@ -282,6 +306,21 @@ def _planned_spend(db: sqlite3.Connection, plan: SpendPlan) -> Callable[[int], f
     return amount_for
 
 
+def _floor(
+    db: sqlite3.Connection, plan: SpendPlan, today: date
+) -> tuple[float | None, Literal["plan", "mandatory"] | None]:
+    """The annual floor and its source: the plan's own figure when one
+    was entered — a household's floor may sit above its mandatory
+    envelopes — else those envelopes' planned amounts × 12, which need
+    no extra config. Neither means no floor."""
+    if plan.floor_annual is not None:
+        return plan.floor_annual, "plan"
+    monthly = db.execute(_MANDATORY_MONTHLY, (_month_str(today, 0),)).fetchone()[0]
+    if monthly > 0:
+        return 12 * to_dollars(monthly), "mandatory"
+    return None, None
+
+
 def _bridge(db: sqlite3.Connection, plan: SpendPlan) -> Bridge | None:
     """The bridge reading, or None when there is no bridge to cross:
     nothing is gated, the first gate has already opened, or no spending
@@ -297,12 +336,20 @@ def _bridge(db: sqlite3.Connection, plan: SpendPlan) -> Bridge | None:
     need = bridge_need(today=today, unlock_year=unlock_year, amount_for=_planned_spend(db, plan))
     if need <= 0:
         return None
+    floor, floor_source = _floor(db, plan, today)
+    # The floor is one flat level, so its need is that level for the
+    # same years.
+    floor_need = (
+        bridge_need(today=today, unlock_year=unlock_year, amount_for=lambda year: floor)
+        if floor is not None
+        else None
+    )
     ungated = sum(bucket.balance for bucket in buckets if bucket.access_age is None)
     accessible = ungated + to_dollars(db.execute(_ACCESSIBLE_CASH).fetchone()[0])
     decision = evaluate_bridge(
         accessible=accessible,
         need=need,
-        floor_need=None,
+        floor_need=floor_need,
         raise_coverage=plan.bridge_raise_coverage,
         cut_coverage=plan.bridge_cut_coverage,
     )
@@ -313,11 +360,16 @@ def _bridge(db: sqlite3.Connection, plan: SpendPlan) -> Bridge | None:
         years_to_unlock=unlock_year - today.year - (today.month - 1) / 12,
         need=need,
         coverage=decision.coverage,
+        floor=floor,
+        floor_source=floor_source,
+        floor_need=floor_need,
+        floor_coverage=decision.floor_coverage,
         raise_coverage=plan.bridge_raise_coverage,
         cut_coverage=plan.bridge_cut_coverage,
         zone=decision.zone,
         raise_trigger=decision.raise_trigger,
         cut_trigger=decision.cut_trigger,
+        floor_trigger=decision.floor_trigger,
         trigger_year=today.year,
     )
 
