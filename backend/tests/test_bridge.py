@@ -8,7 +8,7 @@ from datetime import date
 
 import pytest
 
-from sereno.engine.guardrails import bridge_need, evaluate_bridge
+from sereno.engine.guardrails import binding_guardrail, bridge_need, evaluate_bridge
 
 
 def flat(amount):
@@ -120,3 +120,30 @@ class TestBridgeTriggers:
 
     def test_the_floor_trigger_is_the_floor_need(self):
         assert decide(floor_need=600_000).floor_trigger == 600_000
+
+
+class TestBindingGuardrail:
+    """Two guardrails, one decision: the binding one is whichever reads
+    stricter — floor_short over cut over hold over raise. Agreement
+    binds neither."""
+
+    def test_a_stricter_bridge_binds(self):
+        assert binding_guardrail("hold", "cut") == "bridge"
+
+    def test_a_stricter_rate_binds(self):
+        assert binding_guardrail("cut", "hold") == "rate"
+
+    def test_a_hold_binds_over_a_raise(self):
+        # Room to raise on one measure is not room to raise.
+        assert binding_guardrail("raise", "hold") == "bridge"
+        assert binding_guardrail("hold", "raise") == "rate"
+
+    def test_floor_short_binds_over_a_cut(self):
+        assert binding_guardrail("cut", "floor_short") == "bridge"
+
+    @pytest.mark.parametrize("zone", ["cut", "hold", "raise"])
+    def test_agreement_binds_neither(self, zone):
+        assert binding_guardrail(zone, zone) is None
+
+    def test_no_bridge_binds_nothing(self):
+        assert binding_guardrail("cut", None) is None

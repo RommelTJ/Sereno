@@ -185,6 +185,7 @@ class TestGuardrails:
             "spend_months": 0,
             "drawdown_start": None,
             "bridge": None,
+            "binding": None,
         }
 
     def test_spend_query_tests_a_what_if_level(self, client):
@@ -811,3 +812,48 @@ class TestBridgeWhatIf:
         body = bridge(client, spend=140_000)
         assert body["floor"] == 40_000
         assert body["floor_need"] == pytest.approx(40_000 * BRIDGE_YEARS)
+
+
+class TestBinding:
+    """The response names which guardrail is the stricter, so the
+    screens can call it out and the Dashboard can show the worse zone.
+    The seeded portfolio is 1,200,000 investable and 850,000 reachable."""
+
+    def test_the_bridge_binds_when_it_is_stricter(self, client):
+        # 100,000 a year is 8.33% of investable — inside the band of an
+        # 8.33% anchor — but more than the bridge covers.
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=100_000, initial_rate=100_000 / 1_200_000)
+        body = client.get("/api/guardrails").json()
+        assert body["zone"] == "hold"
+        assert body["bridge"]["zone"] == "cut"
+        assert body["binding"] == "bridge"
+
+    def test_the_rate_binds_when_it_is_stricter(self, client):
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000, initial_rate=0.03)
+        body = client.get("/api/guardrails").json()
+        assert body["zone"] == "cut"
+        assert body["bridge"]["zone"] == "hold"
+        assert body["binding"] == "rate"
+
+    def test_a_holding_bridge_binds_over_a_raising_rate(self, client):
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000, initial_rate=0.10)
+        body = client.get("/api/guardrails").json()
+        assert body["zone"] == "raise"
+        assert body["bridge"]["zone"] == "hold"
+        assert body["binding"] == "bridge"
+
+    def test_agreeing_guardrails_bind_neither(self, client):
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000, initial_rate=70_000 / 1_200_000)
+        body = client.get("/api/guardrails").json()
+        assert body["zone"] == body["bridge"]["zone"] == "hold"
+        assert body["binding"] is None
+
+    def test_a_what_if_spend_moves_the_binding_guardrail(self, client):
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000, initial_rate=100_000 / 1_200_000)
+        body = client.get("/api/guardrails", params={"spend": 100_000}).json()
+        assert body["binding"] == "bridge"
