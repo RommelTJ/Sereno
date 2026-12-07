@@ -4,7 +4,14 @@ import { Link } from 'react-router'
 import ActivityFeed from '../components/ActivityFeed.tsx'
 import { fundsMini, stsBarPct, ytdSummary } from '../dashboard.ts'
 import { totalParked } from '../funds.ts'
-import { formatRate, isReadiness, markerLeftPct, zoneCopy } from '../guardrails.ts'
+import {
+  bridgeZoneCopy,
+  formatRate,
+  isBridgeShort,
+  isReadiness,
+  markerLeftPct,
+  zoneCopy,
+} from '../guardrails.ts'
 import { formatUsd, todayIso } from '../ledger.ts'
 import { useNetWorth } from '../netWorth.ts'
 import type {
@@ -134,8 +141,13 @@ function SafeToSpendCard({ budget }: { budget: BudgetMonth | null }) {
   )
 }
 
+// The card shows the worse of the two guardrails: the bridge's zone
+// when it is the binding one, the rate's otherwise. The figure stays the
+// withdrawal rate either way, and the whole card takes the shown zone's
+// color, so a holding rate never reads green over a bridge that is short.
 function GuardrailCard({ guardrails }: { guardrails: Guardrails | null }) {
-  const cut = guardrails?.zone === 'cut'
+  const bridge = guardrails?.binding === 'bridge' ? guardrails.bridge : null
+  const cut = bridge ? isBridgeShort(bridge.zone) : guardrails?.zone === 'cut'
   return (
     <CardLink to="/guardrails" label="Spend guardrail">
       <p
@@ -167,7 +179,14 @@ function GuardrailCard({ guardrails }: { guardrails: Guardrails | null }) {
       >
         {guardrails != null ? (
           <>
-            <span>{zoneCopy(guardrails.zone, guardrails.spend).status}</span>
+            <span>
+              {bridge
+                ? bridgeZoneCopy(bridge.zone).status
+                : zoneCopy(guardrails.zone, guardrails.spend).status}
+            </span>
+            {bridge && (
+              <span className="font-normal text-muted-2"> · bridge</span>
+            )}
             {isReadiness(guardrails.drawdown_start, todayIso()) && (
               <span className="font-normal text-muted-2"> · readiness</span>
             )}
