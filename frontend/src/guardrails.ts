@@ -168,6 +168,23 @@ export function formatCoverage(coverage: number): string {
   return `${coverage.toFixed(2)}×`
 }
 
+// The Dashboard card's gauge when the bridge binds: the same fixed
+// Cut | Hold | Raise zones (1:2:1), measured in coverage. Coverage is
+// good when it is high, so this scale runs low-to-high — the cut
+// threshold sits on the cut/hold boundary, the raise threshold on the
+// hold/raise one, and a short bridge lands left, in Cut.
+export function coverageMarkerLeftPct(
+  coverage: number,
+  cutCoverage: number,
+  raiseCoverage: number,
+): number {
+  const halfBand = (raiseCoverage - cutCoverage) / 2
+  const scaleLow = cutCoverage - halfBand
+  const scaleHigh = raiseCoverage + halfBand
+  const pct = ((coverage - scaleLow) / (scaleHigh - scaleLow)) * 100
+  return Math.max(2, Math.min(98, pct))
+}
+
 // The two bridge zones that read red: the plan is not covered, or not
 // even the floor is.
 export function isBridgeShort(zone: BridgeZone): boolean {

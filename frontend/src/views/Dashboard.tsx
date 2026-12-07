@@ -6,6 +6,8 @@ import { fundsMini, stsBarPct, ytdSummary } from '../dashboard.ts'
 import { totalParked } from '../funds.ts'
 import {
   bridgeZoneCopy,
+  coverageMarkerLeftPct,
+  formatCoverage,
   formatRate,
   isBridgeShort,
   isReadiness,
@@ -141,13 +143,31 @@ function SafeToSpendCard({ budget }: { budget: BudgetMonth | null }) {
   )
 }
 
-// The card shows the worse of the two guardrails: the bridge's zone
-// when it is the binding one, the rate's otherwise. The figure stays the
-// withdrawal rate either way, and the whole card takes the shown zone's
-// color, so a holding rate never reads green over a bridge that is short.
+// The card shows the worse of the two guardrails, one measure at a
+// time: when the bridge is the binding one the number, the gauge, and
+// the zone are all the bridge's — coverage against its own thresholds —
+// and otherwise all the rate's. A verdict never sits over the other
+// guardrail's number, so a rate inside its band is never marked in the
+// green segment under a cut that came from the bridge.
 function GuardrailCard({ guardrails }: { guardrails: Guardrails | null }) {
   const bridge = guardrails?.binding === 'bridge' ? guardrails.bridge : null
   const cut = bridge ? isBridgeShort(bridge.zone) : guardrails?.zone === 'cut'
+  const figure =
+    guardrails == null
+      ? '—'
+      : bridge
+        ? formatCoverage(bridge.coverage)
+        : formatRate(guardrails.rate)
+  const markerLeft =
+    guardrails == null
+      ? null
+      : bridge
+        ? coverageMarkerLeftPct(
+            bridge.coverage,
+            bridge.cut_coverage,
+            bridge.raise_coverage,
+          )
+        : markerLeftPct(guardrails.rate, guardrails.lower, guardrails.upper)
   return (
     <CardLink to="/guardrails" label="Spend guardrail">
       <p
@@ -155,20 +175,20 @@ function GuardrailCard({ guardrails }: { guardrails: Guardrails | null }) {
           guardrails != null ? (cut ? 'text-red' : 'text-accent') : 'text-muted-2'
         }`}
       >
-        {guardrails != null ? formatRate(guardrails.rate) : '—'}
+        {figure}
       </p>
-      <p className="text-xs text-muted">withdrawal rate</p>
+      <p className="text-xs text-muted">
+        {bridge ? 'bridge coverage' : 'withdrawal rate'}
+      </p>
       <div className="relative mt-3.5 flex h-[9px] overflow-hidden rounded-[6px] border border-card-border">
         <div className="flex-1 bg-red-soft-2" />
         <div className="flex-2 bg-green-soft-2" />
         <div className="flex-1 bg-amber-soft" />
-        {guardrails != null && (
+        {markerLeft != null && (
           <div
             data-testid="guardrail-marker"
             className="absolute top-0 h-full w-0.5 bg-ink"
-            style={{
-              left: `${markerLeftPct(guardrails.rate, guardrails.lower, guardrails.upper)}%`,
-            }}
+            style={{ left: `${markerLeft}%` }}
           />
         )}
       </div>
