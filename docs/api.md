@@ -530,7 +530,11 @@ The config slice (the one input source for the Plan engines):
   payment cannot cover one month's interest; `months_saved` alone is
   `null` when P&I would never amortize, there being no baseline to
   measure against. No maturity date is stored — any date typed by hand
-  goes stale the moment the extra payment changes.
+  goes stale the moment the extra payment changes. The same terms feed
+  `GET /api/forecast`, `GET /api/forecast/max-affordable` and the
+  bridge block of `GET /api/guardrails`, which charge P&I plus extra
+  as a fixed nominal payment that erodes with inflation and ends at
+  `payoff_date`.
 - `POST /api/mortgage` — appends a revision, so a refinance and every
   change to the extra payment stay queryable. The linked account must
   exist (404) and be an active liability (422); a negative rate, a
@@ -652,6 +656,17 @@ The guardrails slice (the first Plan engine):
   trigger is never a permanent safe level. `?spend=` reads here as it
   does in the forecast — live at this overall level — scaling every
   banded year by `spend ÷ annual_target`; the floor does not move.
+  With mortgage terms and an inflation assumption on file, `need` and
+  `floor_need` charge the mortgage as `GET /api/forecast` does — a
+  fixed nominal payment whose share of each year's level is deflated
+  for that year and ends at the payoff, under the same rule about
+  which levels contain it — and `mortgage_adjustment`
+  (`monthly_payment`, `payoff_date`, `inflation_pct`) says so; it is
+  null when the model was not applied, including when no assumptions
+  row exists, since the bridge never borrows a default rate. The
+  floor is a level that contains the payment, whichever source it
+  came from. A what-if `?spend=` scales everything else, never the
+  payment.
   `bridge` is null when no account is gated, once the first gate has
   opened, and while no spending is due before it. `binding` names
   whichever guardrail reads stricter (`rate` or `bridge`, with
@@ -824,6 +839,36 @@ The forecast slice (the third Plan engine):
   to each level — the baseline at the level, every band at level over
   the resolved spend — so the 2–6% axis keeps meaning "living at this
   overall level" even when the schedule covers every year.
+  Spend levels are in today's dollars, and one part of them is not a
+  today's-dollar cost: the mortgage's P&I plus extra principal is
+  fixed in nominal dollars, so it is worth less every year and stops
+  at the payoff. With mortgage terms on file (`GET /api/mortgage`
+  with a `derived` block and payments left to make) each simulated
+  year is charged `max(0, level − 12 × payment)` plus that year's
+  payments deflated by the resolved `inflation_pct` for the whole
+  years elapsed: twelve payments in every year before the payoff
+  year, the months up to the payoff plus the final stub in the payoff
+  year, nothing after. With made-up numbers, a $2,000 payment inside
+  a $60,000 level at 3% costs $60,000 this year, about $53,858 ten
+  years on ($36,000 + $24,000 ÷ 1.03¹⁰), and $36,000 once the loan is
+  gone. Escrow is never part of the payment: it tracks prices and
+  survives the payoff, so it stays in the rest. Which levels contain
+  the payment is one rule: the resolved spend and any band that
+  starts before the payoff year do — they were written while the
+  mortgage was running — and a band that starts in the payoff year or
+  later is charged exactly as entered, because it was written with
+  the mortgage gone and taking the payment out again would count the
+  payoff twice. The rule reads the band's start year, so when a
+  change to the mortgage terms moves the payoff across a band's
+  start, that band needs a look. `?spend=` and the sensitivity levels
+  scale everything else, never the payment, and a level below the
+  payment floors the rest at zero. `mortgage_adjustment` carries
+  `monthly_payment`, `payoff_date` and the `inflation_pct` used, and
+  is null when the model was not applied — no terms, no balance on
+  the linked account, a payment that never amortizes, or a loan
+  already at zero, after which every level is read as entered and
+  the target should no longer include the payment. The echoed `bands`
+  stay the amounts as entered.
 - `GET /api/forecast/max-affordable` — the solver behind "how much
   can I afford in year N?": a binary search to $1,000 over the same
   simulation, under the same transient overrides and fixed
@@ -840,4 +885,6 @@ The forecast slice (the third Plan engine):
   prerequisites exist. The solve runs against the banded plan: the
   saved spend-band schedule applies by default — scaled by a lone
   `?spend=` exactly as the forecast scales it — and the same `band=`
-  override rides along beside the fixed `purchase=` params.
+  override rides along beside the fixed `purchase=` params. The
+  mortgage is charged as the forecast charges it, and the response
+  carries the same `mortgage_adjustment`.

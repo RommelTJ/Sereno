@@ -1,6 +1,6 @@
 # Sereno
 
-**v3.31.0**
+**v3.32.0**
 
 A private, LAN-only personal finance tracker for two people. No auth, no cloud, no bank
 integrations — just a calm, queryable picture of your money: net worth month over month,
@@ -52,8 +52,10 @@ whole thing in plain SQL.
   guardrail asks the question an early retiree meets first: do the assets
   reachable today — every ungated account plus cash — cover the spending due
   before the first locked account opens? It sums that spending from the spend
-  schedule at zero growth, reports coverage at the plan and at a spending
-  floor, and names the accessible-asset level where each zone flips, for the
+  schedule at zero growth — the mortgage's share as the fixed payment it is,
+  eroding with inflation and ending at the payoff — reports coverage at the
+  plan and at a spending floor, and names the accessible-asset level where
+  each zone flips, for the
   current year only. Whichever guardrail reads stricter is called out, and the
   Dashboard card shows the worse of the two — as that guardrail's own number
   and gauge, never one's verdict over the other's figure.
@@ -73,7 +75,11 @@ whole thing in plain SQL.
   extra principal give the month the payment stops, the age then, the interest
   left, and what the extra buys against the P&I-only schedule. Escrow is stored
   apart because it survives payoff, and the payment's real value at payoff makes
-  the nominal-vs-real gap visible instead of implicit.
+  the nominal-vs-real gap visible instead of implicit. The forecast and the
+  bridge guardrail use the same terms: spend levels are in today's dollars, but
+  P&I plus extra principal is fixed in nominal dollars, so its share of each
+  year's spending is charged at what it really costs that year and dropped
+  after the payoff.
 - **Longevity forecast** — a year-by-year simulation from the current age (derived
   from a sanitized birthdate constant) to 100, charted one bar per year by bucket
   (ETH, brokerage, 401(k), HSA, Social Security) with a hover breakdown per bar, led by
@@ -90,7 +96,9 @@ whole thing in plain SQL.
   age-banded spend schedule — "from year, to year, annual amount" rows in today's
   dollars — steps the simulation up through peak years and down when known costs
   end, with uncovered years falling back to the plan's target, editable inline as
-  rows or a draggable step-chart and saveable to the plan.
+  rows or a draggable step-chart and saveable to the plan. A band that starts
+  before the mortgage's payoff year is read as including the payment; one that
+  starts in or after it is taken as entered.
 
 ## Design principles
 

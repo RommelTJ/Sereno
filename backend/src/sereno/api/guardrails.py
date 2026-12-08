@@ -51,7 +51,14 @@ envelopes' planned amounts × 12 when none was entered — because below
 the floor's own need a spending cut no longer fixes the bridge. A
 ?spend= what-if reads here as it does in the forecast — live at this
 overall level — so the whole schedule scales by spend over the plan's
-target; the floor is not a spending choice and stays put. Null when no
+target; the floor is not a spending choice and stays put. With mortgage
+terms and an inflation assumption on file, the need charges the
+mortgage as the forecast does: P&I plus extra principal is a fixed
+nominal payment, so its share of each year's spending is deflated for
+that year and ends at the payoff, while the rest stays in today's
+dollars — the same rule about which levels contain the payment, and
+mortgage_adjustment says it was applied. The floor is a level that
+contains the payment too, so its need is charged the same way. Null when no
 bucket is gated, and once the first gate has opened. binding names
 whichever of the two guardrails reads stricter, so neither screen has
 to rank zones itself.
@@ -70,7 +77,8 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
-from sereno.api.config import AnchorMode, SpendPlan, get_spend_plan
+from sereno.api.config import AnchorMode, SpendPlan, get_assumptions, get_spend_plan
+from sereno.api.mortgage import MortgageAdjustment, MortgageModel, mortgage_model
 from sereno.api.sourcing import current_age, first_unlock_age, load_buckets
 from sereno.api.spend_bands import effective_schedule
 from sereno.db.connection import get_db
@@ -126,6 +134,10 @@ class Bridge(BaseModel):
     cut_trigger: float
     floor_trigger: float | None
     trigger_year: int
+    # Set when the need charged the mortgage as a fixed payment —
+    # eroding with inflation, ending at the payoff — instead of as part
+    # of a level held flat. Null when it did not.
+    mortgage_adjustment: MortgageAdjustment | None
 
 
 class Guardrails(BaseModel):
@@ -320,13 +332,18 @@ def _anchor_rates(db: sqlite3.Connection, plan: SpendPlan) -> tuple[float | None
 
 
 def _planned_spend(
-    db: sqlite3.Connection, plan: SpendPlan, spend: float | None
+    db: sqlite3.Connection,
+    plan: SpendPlan,
+    spend: float | None,
+    mortgage: MortgageModel | None,
 ) -> Callable[[int], float]:
     """What the plan spends in a calendar year, in today's dollars: the
     saved band covering it, else the annual target — the forecast's own
     rule for the schedule. A what-if spend is the forecast's too: the
     baseline becomes that level and every band scales by it over the
-    target, so the schedule keeps its shape at another overall level."""
+    target, so the schedule keeps its shape at another overall level.
+    With a mortgage model the year's level is what that model charges
+    for it — after the scaling, so a what-if never scales the payment."""
     schedule = effective_schedule(db)
     baseline = plan.annual_target if spend is None else spend
     factor = spend / plan.annual_target if spend is not None and plan.annual_target else 1.0
@@ -334,8 +351,11 @@ def _planned_spend(
     def amount_for(year: int) -> float:
         for band in schedule:
             if band.start_year <= year and (band.end_year is None or year <= band.end_year):
-                return band.annual_amount * factor
-        return baseline
+                amount = band.annual_amount * factor
+                if mortgage is None:
+                    return amount
+                return mortgage.charge(year, amount, band.start_year)
+        return baseline if mortgage is None else mortgage.charge(year, baseline)
 
     return amount_for
 
@@ -367,16 +387,28 @@ def _bridge(db: sqlite3.Connection, plan: SpendPlan, spend: float | None) -> Bri
     unlock_year = today.year + math.ceil(gate) - current_age(today)
     if unlock_year <= today.year:
         return None
+    # The bridge has no what-if rate of its own: the payment is
+    # deflated by the stored assumption, or not adjusted at all.
+    assumption = get_assumptions(db)
+    mortgage = mortgage_model(db, assumption.inflation_pct if assumption else None)
     need = bridge_need(
-        today=today, unlock_year=unlock_year, amount_for=_planned_spend(db, plan, spend)
+        today=today,
+        unlock_year=unlock_year,
+        amount_for=_planned_spend(db, plan, spend, mortgage),
     )
     if need <= 0:
         return None
     floor, floor_source = _floor(db, plan, today)
     # The floor is one flat level, so its need is that level for the
-    # same years.
+    # same years — and it contains the payment like any level entered
+    # while the mortgage is running, so the model charges it the same
+    # way.
     floor_need = (
-        bridge_need(today=today, unlock_year=unlock_year, amount_for=lambda year: floor)
+        bridge_need(
+            today=today,
+            unlock_year=unlock_year,
+            amount_for=lambda year: mortgage.charge(year, floor) if mortgage else floor,
+        )
         if floor is not None
         else None
     )
@@ -407,6 +439,7 @@ def _bridge(db: sqlite3.Connection, plan: SpendPlan, spend: float | None) -> Bri
         cut_trigger=decision.cut_trigger,
         floor_trigger=decision.floor_trigger,
         trigger_year=today.year,
+        mortgage_adjustment=mortgage.adjustment if mortgage else None,
     )
 
 

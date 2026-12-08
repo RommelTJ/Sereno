@@ -292,3 +292,81 @@ class TestBands:
     def test_rejects_a_malformed_band(self, client):
         params = {"year": year_at(45), "band": "2040:2050"}
         assert client.get("/api/forecast/max-affordable", params=params).status_code == 422
+
+
+# A made-up mortgage: $2,000 a month at a zero rate, ending on a $500
+# stub in June ten years out.
+PAYOFF_YEAR = TODAY.year + 10
+YEARS_SIMULATED = 100 - START_AGE + 1
+
+# The solver answers to the nearest $1,000 below the true ceiling.
+STEP = 1_000
+
+
+def seed_untaxed_plan(balance=10_000_000):
+    """One untaxed, ungated bucket and a return equal to inflation, so
+    the plan lasts exactly as long as the balance covers the charges:
+    the ceiling is the balance less everything the plan will spend."""
+    account = insert_account("Tax-free", "hsa", tax_treatment="TAX_FREE", priority=4)
+    insert_balance(account, balance)
+    execute(
+        "INSERT INTO spend_plan (effective_date, annual_target) VALUES (?, ?)",
+        (TODAY.isoformat(), 60_000),
+    )
+    execute(
+        "INSERT INTO assumption (effective_date, return_pct, inflation_pct) VALUES (?, ?, ?)",
+        (TODAY.isoformat(), 3, 3),
+    )
+    execute(
+        "INSERT INTO tax_param (tax_year, ltcg_0_ceiling, std_deduction, ordinary_brackets)"
+        " VALUES (?, ?, ?, ?)",
+        (TODAY.year, 98_900, 30_000, BRACKETS_JSON),
+    )
+
+
+def seed_mortgage():
+    account = execute(
+        "INSERT INTO account (name, kind, tax_treatment, is_liability, is_investable)"
+        " VALUES ('Mortgage', 'mortgage', 'NONE', 1, 0)",
+        (),
+    )
+    months = 10 * 12 + 6 - TODAY.month
+    insert_balance(account, (months - 1) * 2_000 + 500)
+    execute(
+        "INSERT INTO mortgage (effective_date, account_id, annual_rate, monthly_pi,"
+        " monthly_extra, monthly_escrow) VALUES (?, ?, 0, 1500, 500, 400)",
+        (TODAY.isoformat(), account),
+    )
+
+
+class TestMortgage:
+    """The solve runs against the plan the forecast simulates: with
+    mortgage terms on file the payment erodes and ends, so the plan
+    spends less than its flat level and more is left for the lump."""
+
+    def test_the_ceiling_counts_the_payment_eroding_and_ending(self, client):
+        seed_untaxed_plan()
+        seed_mortgage()
+        # Ten years of the eroding payment, the payoff year's five
+        # payments and stub, and $36,000 of everything else throughout.
+        payments = sum(24_000 / 1.03**n for n in range(10)) + 10_500 / 1.03**10
+        spent = 36_000 * YEARS_SIMULATED + payments
+        body = solve(client, PAYOFF_YEAR + 5)
+        assert body["binding_constraint"] == "longevity"
+        assert body["max_amount"] == pytest.approx(10_000_000 - spent, abs=STEP)
+
+    def test_the_response_says_the_adjustment_is_applied(self, client):
+        seed_untaxed_plan()
+        seed_mortgage()
+        body = solve(client, PAYOFF_YEAR + 5)
+        assert body["mortgage_adjustment"] == {
+            "monthly_payment": 2_000.0,
+            "payoff_date": f"{PAYOFF_YEAR}-06-01",
+            "inflation_pct": 3.0,
+        }
+
+    def test_no_mortgage_terms_leave_the_solve_as_it_was(self, client):
+        seed_untaxed_plan()
+        body = solve(client, PAYOFF_YEAR + 5)
+        assert body["mortgage_adjustment"] is None
+        assert body["max_amount"] == pytest.approx(10_000_000 - 60_000 * YEARS_SIMULATED, abs=STEP)

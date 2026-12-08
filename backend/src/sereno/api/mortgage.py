@@ -8,9 +8,23 @@ revision rather than updating, so a refinance and every change to the extra
 payment stay queryable. account_id links the liability account instead of
 duplicating its balance, which is also why no maturity date is stored: a
 date typed by hand goes stale the moment the extra payment changes.
+
+The same terms feed the planners. The forecast and the bridge guardrail
+run in today's dollars, and P&I plus extra principal is not in them: it
+is fixed in nominal dollars, so its real cost falls every year with
+inflation, and it ends at the payoff. mortgage_model resolves that
+payment for them, with the one rule both share about which spend levels
+contain it. The target, the floor, and a band that starts before the
+payoff year were written while the payment was running, so they hold
+it; a band that starts in the payoff year or later was written with it
+gone, and is charged as entered — taking the payment out of it would
+count the payoff twice. Escrow is never part of it. With no terms, no
+balance, a payment that never amortizes, or a loan already paid off
+there is no model, and every level is read as entered.
 """
 
 import sqlite3
+from dataclasses import dataclass
 from datetime import date
 from typing import Annotated
 
@@ -20,7 +34,7 @@ from pydantic import BaseModel, Field
 from sereno.api.config import effective_row, get_assumptions
 from sereno.api.sourcing import current_age
 from sereno.db.connection import get_db
-from sereno.engine.mortgage import amortize
+from sereno.engine.mortgage import Amortization, FixedPayment, amortize, split_spend
 from sereno.money import to_dollars
 
 router = APIRouter()
@@ -78,26 +92,57 @@ def _month_after(start: date, months: int) -> date:
     return date(total // 12, total % 12 + 1, 1)
 
 
-def _derive(db: sqlite3.Connection, terms: Mortgage) -> MortgageDerived | None:
+@dataclass(frozen=True)
+class _Schedule:
+    """The linked account's newest balance amortized at the full
+    payment — P&I plus extra principal."""
+
+    balance: float
+    balance_as_of: date
+    payment: float
+    amortization: Amortization
+
+    @property
+    def payoff_date(self) -> date:
+        return _month_after(self.balance_as_of, self.amortization.months)
+
+
+def _schedule(db: sqlite3.Connection, terms: Mortgage) -> _Schedule | None:
+    """None when the account has no balance to amortize, or the payment
+    cannot cover one month's interest."""
     row = db.execute(_LATEST_BALANCE, (terms.account_id,)).fetchone()
     if row is None:
         return None
     balance = to_dollars(row["balance_usd"])
     payment = terms.monthly_pi + terms.monthly_extra
-    schedule = amortize(balance=balance, annual_rate=terms.annual_rate, monthly_payment=payment)
-    if schedule is None:
+    amortization = amortize(balance=balance, annual_rate=terms.annual_rate, monthly_payment=payment)
+    if amortization is None:
         return None
+    return _Schedule(
+        balance=balance,
+        balance_as_of=date.fromisoformat(row["as_of_date"]),
+        payment=payment,
+        amortization=amortization,
+    )
+
+
+def _derive(db: sqlite3.Connection, terms: Mortgage) -> MortgageDerived | None:
+    resolved = _schedule(db, terms)
+    if resolved is None:
+        return None
+    balance = resolved.balance
+    payment = resolved.payment
+    schedule = resolved.amortization
     # The P&I-only schedule the extra principal is measured against. None
     # when P&I alone would never amortize: no baseline, so nothing saved.
     baseline = amortize(
         balance=balance, annual_rate=terms.annual_rate, monthly_payment=terms.monthly_pi
     )
     assumption = get_assumptions(db)
-    balance_as_of = date.fromisoformat(row["as_of_date"])
-    payoff_date = _month_after(balance_as_of, schedule.months)
+    payoff_date = resolved.payoff_date
     return MortgageDerived(
         balance=balance,
-        balance_as_of=balance_as_of,
+        balance_as_of=resolved.balance_as_of,
         payoff_date=payoff_date,
         payoff_age=current_age(payoff_date),
         remaining_months=schedule.months,
@@ -114,6 +159,79 @@ def _derive(db: sqlite3.Connection, terms: Mortgage) -> MortgageDerived | None:
             if assumption is None
             else payment / (1 + assumption.inflation_pct / 100) ** (schedule.months / 12)
         ),
+    )
+
+
+class MortgageAdjustment(BaseModel):
+    """Said beside every figure the fixed-payment model touched, so a
+    number is never read under the wrong assumption: the payment that
+    was split out of the spend levels, the month it ends, and the
+    inflation it was deflated by."""
+
+    monthly_payment: float
+    payoff_date: date
+    inflation_pct: float
+
+
+@dataclass(frozen=True)
+class MortgageModel:
+    """The fixed payment as the planners charge it."""
+
+    payment: FixedPayment
+    payoff_date: date
+    base_year: int
+    inflation_pct: float
+
+    def charge(self, year: int, level: float, band_start: int | None = None) -> float:
+        """What a spend level costs in a calendar year, in today's
+        dollars. band_start is the start year of the band the level
+        came from, None for the target or the floor. A band starting in
+        the payoff year or later is charged as entered; every other
+        level contains the payment, which is swapped for its real cost
+        that year."""
+        if band_start is not None and band_start >= self.payment.payoff_year:
+            return level
+        return split_spend(
+            level,
+            self.payment,
+            year=year,
+            base_year=self.base_year,
+            inflation_pct=self.inflation_pct,
+        )
+
+    @property
+    def adjustment(self) -> MortgageAdjustment:
+        return MortgageAdjustment(
+            monthly_payment=self.payment.monthly,
+            payoff_date=self.payoff_date,
+            inflation_pct=self.inflation_pct,
+        )
+
+
+def mortgage_model(db: sqlite3.Connection, inflation_pct: float | None) -> MortgageModel | None:
+    """The effective terms as a fixed payment on the calendar, deflated
+    by the caller's inflation figure — the forecast's may be a what-if.
+    None without an inflation figure, terms, a schedule, or any payment
+    left to make."""
+    if inflation_pct is None:
+        return None
+    row = effective_row(db, "mortgage", _COLUMNS)
+    if row is None:
+        return None
+    resolved = _schedule(db, Mortgage(**dict(row), derived=None))
+    if resolved is None or resolved.amortization.months == 0:
+        return None
+    payoff_date = resolved.payoff_date
+    return MortgageModel(
+        payment=FixedPayment(
+            monthly=resolved.payment,
+            final=resolved.amortization.final_payment,
+            payoff_year=payoff_date.year,
+            payoff_month=payoff_date.month,
+        ),
+        payoff_date=payoff_date,
+        base_year=date.today().year,
+        inflation_pct=inflation_pct,
     )
 
 

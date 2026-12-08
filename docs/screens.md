@@ -398,7 +398,12 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   flips, the floor's among them with its amount and source. A note
   under them says the levels are for the current year only: the
   spending still due falls every year, so they are not permanent safe
-  levels. Whichever guardrail reads stricter wears a "Binding" badge
+  levels. With mortgage terms and an inflation assumption on file the
+  spending due and the floor's coverage count the mortgage as a fixed
+  payment — eroding with inflation, ended at the payoff — as the
+  forecast does; the card shows the resulting figures without a
+  marker, and the response's `mortgage_adjustment` says when it
+  applied. Whichever guardrail reads stricter wears a "Binding" badge
   on its banner, and the slider re-evaluates both. The slider's
   bounds derive from the
   band edges and widen to the resolved spend, so both rails stay
@@ -514,7 +519,12 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   schedule version, **Reset to plan** restores the saved rows, and
   while bands are active the spend slider narrows to the *baseline*
   used by uncovered years and the verdict hero names the baseline and
-  band count instead of claiming one flat number.
+  band count instead of claiming one flat number. The step-chart and
+  the rows show each level as entered. With mortgage terms on file the
+  simulation charges the payment's share of a level at its real cost
+  that year, so the portfolio bends a little less each year than the
+  entered step alone implies, and no longer at all for the payment
+  once the loan is paid off.
   All of it is transient what-if: Settings owns config writes. Until
   a tax year, assumptions, a spend target, and balances exist, the
   view points at Settings & data — and when no account has a
@@ -606,5 +616,15 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   one new append-only version only when something changed; an
   overlapping draft disables Save with the same warning the API would
   return, and removing every row saves the persistent "back to flat".
+  With mortgage terms on file the planners read the rows by one rule:
+  a band that starts before the payoff year is taken to include the
+  mortgage payment, which they then erode and end; a band that starts
+  in the payoff year or later is taken exactly as entered. So enter a
+  band for the years after the payoff at what those years will
+  actually cost, with the mortgage gone — and when a change on the
+  Mortgage card moves the payoff, revisit any band that starts near
+  it, since the rule reads the start year. Once the loan is paid off
+  every level is read as entered, so the target and the floor should
+  drop the payment then.
   The
   Forecast screen's future sliders stay transient what-if overrides.
