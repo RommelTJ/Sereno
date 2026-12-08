@@ -182,6 +182,9 @@ class MaxAffordable(BaseModel):
     binding_constraint: BindingConstraint
     run_out_age: int | None
     balance_at_100: float
+    # As on GET /api/forecast: set when the solve ran against the
+    # mortgage charged as a fixed payment, null when it did not.
+    mortgage_adjustment: MortgageAdjustment | None
 
 
 class Forecast(BaseModel):
@@ -651,7 +654,8 @@ def get_max_affordable(
     start_age = current_age()
     # The solve year validates like any purchase year, and the fixed
     # purchases and bands compose exactly as GET /api/forecast takes
-    # them: the solve runs against the banded plan, not a flat target.
+    # them: the solve runs against the banded plan, not a flat target,
+    # with the mortgage charged as the same fixed payment.
     (solve,) = _parse_purchases([f"{year}:0"], start_age)
     fixed = [
         PlannedPurchase(age=p.age, amount=p.amount, ongoing_delta=p.ongoing_delta)
@@ -685,7 +689,8 @@ def get_max_affordable(
     # /api/forecast reads it.
     if band is None and spend is not None and inputs.annual_target:
         bands = _scale_bands(bands, spend / inputs.annual_target)
-    band_deltas = _band_deltas(bands, inputs.target, start_age)
+    mortgage = inputs.mortgage
+    band_deltas = _band_deltas(bands, inputs.target, start_age, mortgage)
 
     def outcome(amount: float) -> ForecastResult:
         candidate = PlannedPurchase(age=solve.age, amount=amount)
@@ -710,6 +715,7 @@ def get_max_affordable(
             binding_constraint="purchase_year_liquidity" if liquidity else "longevity",
             run_out_age=at_amount.run_out_age,
             balance_at_100=at_amount.balance_at_100,
+            mortgage_adjustment=mortgage.adjustment if mortgage else None,
         )
 
     at_zero = outcome(0.0)
