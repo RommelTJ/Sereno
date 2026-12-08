@@ -4,6 +4,51 @@ Newest first. Each entry says what changed and why it was worth
 changing; the version it names is the one in the README header and
 in `GET /api/health`.
 
+v3.32.0 — The forecast and the bridge guardrail charge the mortgage
+as the fixed payment it is. Both run in today's dollars and hold a
+spend level flat in them, which is right for groceries and wrong for
+a fixed-rate mortgage: P&I plus extra principal never rises, so its
+real cost falls every year with inflation, and it stops at the
+payoff. A level that includes the payment therefore overstated
+spending twice over — every year charged the payment at today's
+value, and, unless a band stepped spending down by hand, it kept
+being charged after it ended. With made-up numbers, a $2,000.00
+payment at 3% inflation is worth about $1,107.00 a month twenty
+years on. With mortgage terms on file — a balance on the linked
+account and payments left to make — each year is now charged
+`max(0, level − 12 × payment)` plus that year's payments deflated by
+the inflation assumption for the whole years elapsed: twelve payments
+before the payoff year, the months up to the payoff plus the final
+stub in it, nothing after. A $60,000.00 level holding that payment
+costs $60,000.00 this year, about $53,858.00 ten years on and
+$36,000.00 once the loan is gone. Escrow is never part of the
+payment: it tracks prices and survives the payoff. Which levels
+contain the payment is one rule, with no setting: the target, the
+bridge's floor, and any band that starts before the payoff year do,
+since they were written while the mortgage was running; a band that
+starts in the payoff year or later is charged exactly as entered,
+because it was written with the mortgage gone and taking the payment
+out again would count the payoff twice. So a schedule that already
+steps down at the payoff needs no edit. The rule reads the band's
+start year — when a change to the mortgage terms moves the payoff
+across a band's start, that band needs a look — and once the balance
+reaches zero the model switches off and every level is read as
+entered, so the target and the floor should drop the payment then.
+`GET /api/forecast`, its sensitivity rows and
+`GET /api/forecast/max-affordable` apply it with the resolved
+inflation, so the what-if slider drives the erosion; the bridge's
+`need` and `floor_need` apply it with the assumptions row, and not at
+all without one. A what-if `?spend=` scales everything else, never
+the payment. All three responses carry `mortgage_adjustment` —
+`monthly_payment`, `payoff_date`, `inflation_pct` — null when the
+model was not applied, so a number is never read under the wrong
+assumption. A consequence worth knowing: a higher inflation
+assumption is no longer purely conservative, since it lowers the real
+return but erodes the payment faster. The amortization also reports
+its `final_payment`, the stub the payoff year's sum needs. No screen
+changes; the Forecast's step-chart and the Spend schedule rows still
+show each level as entered.
+
 v3.31.0 — Three spending readings say what they mean. One rule runs
 through the first and the third: saving is never spending, and money
 counts once, when it leaves the household. First, the Budget report
