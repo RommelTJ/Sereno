@@ -12,7 +12,7 @@ month. All figures here are made up.
 
 import pytest
 
-from sereno.engine.mortgage import FixedPayment, amortize, real_annual_payment
+from sereno.engine.mortgage import FixedPayment, amortize, real_annual_payment, split_spend
 
 # $2,000 a month, the last payment a $500 stub landing in June 2046.
 PAYMENT = FixedPayment(monthly=2_000, final=500, payoff_year=2046, payoff_month=6)
@@ -154,3 +154,37 @@ class TestRealAnnualPayment:
     def test_a_payoff_in_the_base_year_is_not_deflated(self):
         soon = FixedPayment(monthly=2_000, final=500, payoff_year=2026, payoff_month=3)
         assert real(2026, payment=soon) == pytest.approx(4_500)
+
+
+def split(level, year, payment=PAYMENT, base_year=2026, inflation_pct=3.0):
+    return split_spend(level, payment, year=year, base_year=base_year, inflation_pct=inflation_pct)
+
+
+class TestSplitSpend:
+    """A spend level that contains the payment, priced for one year:
+    everything else stays in today's dollars, and the payment's share
+    is swapped for what it really costs that year."""
+
+    def test_the_base_year_costs_the_level_unchanged(self):
+        assert split(60_000, 2026) == pytest.approx(60_000)
+
+    def test_a_later_year_is_the_rest_plus_the_eroded_payment(self):
+        # $36,000 of everything else, plus $24,000 deflated ten years.
+        assert split(60_000, 2036) == pytest.approx(36_000 + 24_000 / 1.03**10)
+
+    def test_the_payoff_year_keeps_only_the_payments_still_due(self):
+        assert split(60_000, 2046) == pytest.approx(36_000 + 10_500 / 1.03**20)
+
+    def test_after_the_payoff_the_level_drops_by_the_whole_payment(self):
+        assert split(60_000, 2047) == pytest.approx(36_000)
+
+    def test_the_rest_is_never_deflated(self):
+        # Only the fixed share erodes: at a level that is all payment,
+        # nothing is left over to hold flat.
+        assert split(24_000, 2036) == pytest.approx(24_000 / 1.03**10)
+
+    def test_a_level_below_the_payment_floors_the_rest_at_zero(self):
+        # A what-if level smaller than the payment cannot make the rest
+        # of the spending negative.
+        assert split(20_000, 2036) == pytest.approx(24_000 / 1.03**10)
+        assert split(20_000, 2047) == 0.0
