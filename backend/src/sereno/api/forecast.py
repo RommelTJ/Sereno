@@ -30,7 +30,15 @@ the same simulation into a solver: the largest $1,000-rounded lump at
 ?year= that never runs out (or lasts past ?last_to_age=, or keeps
 ?min_balance_at_100=), under the same overrides and fixed purchase=
 params, naming whether the purchase year's own liquidity or long-run
-longevity binds. Null until a tax year, balances, a
+longevity binds. With mortgage terms on file, the payment's
+share of each spend level — P&I plus extra principal, never escrow —
+is charged as the fixed nominal amount it is: deflated by the resolved
+inflation for each year out, and ended at the payoff. The target and a
+band starting before the payoff year contain the payment; a band
+starting in the payoff year or later is charged as entered. A what-if
+spend level scales everything else, never the payment, and
+mortgage_adjustment says the model was applied — null when it was not.
+Null until a tax year, balances, a
 spend target, and return/inflation figures exist.
 """
 
@@ -45,6 +53,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from sereno.api.config import get_assumptions, get_social_security, get_spend_plan
+from sereno.api.mortgage import MortgageAdjustment, MortgageModel, mortgage_model
 from sereno.api.sourcing import (
     BROKERAGE_PRIORITY,
     ETH_PRIORITY,
@@ -201,6 +210,10 @@ class Forecast(BaseModel):
     # year — read after the overrides, so a what-if yield clears the
     # staking one. Empty when the plan is complete.
     warnings: list[ModellingWarning]
+    # Set when the mortgage was charged as a fixed payment — eroding
+    # with inflation, ending at the payoff — instead of as part of a
+    # level held flat in today's dollars. Null when it was not.
+    mortgage_adjustment: MortgageAdjustment | None
 
 
 def _series(result: ForecastResult, tiers: list[int]) -> list[ForecastPointOut]:
@@ -308,21 +321,29 @@ def _scale_bands(bands: Sequence[BandOut], factor: float) -> list[BandOut]:
 
 
 def _band_deltas(
-    bands: Sequence[BandOut], baseline: float, start_age: int
+    bands: Sequence[BandOut],
+    baseline: float,
+    start_age: int,
+    mortgage: MortgageModel | None = None,
 ) -> list[PlannedPurchase]:
     """The schedule compiled for the engine: walk the simulated ages,
     and where the effective level changes — into a band, between
     bands, back to the baseline — emit a zero-amount purchase carrying
     the cumulative delta. amount=0 keeps the unaffordable[] machinery
-    out of it; the engine itself never learns bands exist."""
+    out of it; the engine itself never learns bands exist. With a
+    mortgage model each year's level is what that model charges for
+    it, so the payment's erosion and its payoff arrive as more of the
+    same deltas — one a year until the loan ends."""
     current_year = date.today().year
 
     def level(age: int) -> float:
         year = current_year + (age - start_age)
         for band in bands:
             if band.start_year <= year and (band.end_year is None or year <= band.end_year):
-                return band.annual_amount
-        return baseline
+                if mortgage is None:
+                    return band.annual_amount
+                return mortgage.charge(year, band.annual_amount, band.start_year)
+        return baseline if mortgage is None else mortgage.charge(year, baseline)
 
     deltas: list[PlannedPurchase] = []
     previous = baseline
@@ -359,6 +380,7 @@ class _Resolved:
     std_deduction: float
     state: StateTax
     warnings: list[ModellingWarning]
+    mortgage: MortgageModel | None
 
     def simulate(self, spend_level: float, purchases: Sequence[PlannedPurchase]) -> ForecastResult:
         return simulate_forecast(
@@ -476,6 +498,7 @@ def _resolve_inputs(
         std_deduction=tax.std_deduction or 0.0,
         state=state,
         warnings=modelling_warnings(brackets, resolved_staking_yield, state),
+        mortgage=mortgage_model(db, resolved_inflation),
     )
 
 
@@ -540,7 +563,8 @@ def get_forecast(
         PlannedPurchase(age=p.age, amount=p.amount, ongoing_delta=p.ongoing_delta)
         for p in purchases
     ]
-    band_deltas = _band_deltas(bands, target, start_age)
+    mortgage = inputs.mortgage
+    band_deltas = _band_deltas(bands, target, start_age, mortgage)
 
     def sensitivity_row(level: float) -> SensitivityRow:
         # A level means "what if we lived at this overall level": the
@@ -548,7 +572,8 @@ def get_forecast(
         # band at level over the resolved spend — or a fully-banded
         # plan would make the table inert.
         scaled = _scale_bands(bands, level / target)
-        outcome = inputs.simulate(level, engine_purchases + _band_deltas(scaled, level, start_age))
+        deltas = _band_deltas(scaled, level, start_age, mortgage)
+        outcome = inputs.simulate(level, engine_purchases + deltas)
         return SensitivityRow(
             spend=level,
             run_out_age=outcome.run_out_age,
@@ -602,6 +627,7 @@ def get_forecast(
         purchase_costs=[cost_row(index) for index in range(len(purchases))],
         sensitivity=[sensitivity_row(level) for level in _sensitivity_levels(db)],
         warnings=inputs.warnings,
+        mortgage_adjustment=mortgage.adjustment if mortgage else None,
     )
 
 
