@@ -57,7 +57,8 @@ mortgage as the forecast does: P&I plus extra principal is a fixed
 nominal payment, so its share of each year's spending is deflated for
 that year and ends at the payoff, while the rest stays in today's
 dollars — the same rule about which levels contain the payment, and
-mortgage_adjustment says it was applied. Null when no
+mortgage_adjustment says it was applied. The floor is a level that
+contains the payment too, so its need is charged the same way. Null when no
 bucket is gated, and once the first gate has opened. binding names
 whichever of the two guardrails reads stricter, so neither screen has
 to rank zones itself.
@@ -399,9 +400,15 @@ def _bridge(db: sqlite3.Connection, plan: SpendPlan, spend: float | None) -> Bri
         return None
     floor, floor_source = _floor(db, plan, today)
     # The floor is one flat level, so its need is that level for the
-    # same years.
+    # same years — and it contains the payment like any level entered
+    # while the mortgage is running, so the model charges it the same
+    # way.
     floor_need = (
-        bridge_need(today=today, unlock_year=unlock_year, amount_for=lambda year: floor)
+        bridge_need(
+            today=today,
+            unlock_year=unlock_year,
+            amount_for=lambda year: mortgage.charge(year, floor) if mortgage else floor,
+        )
         if floor is not None
         else None
     )
