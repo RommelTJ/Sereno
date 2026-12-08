@@ -1088,3 +1088,73 @@ class TestBridgeMortgage:
         body = bridge(client)
         assert body["mortgage_adjustment"] is None
         assert body["need"] == pytest.approx(70_000 * BRIDGE_YEARS)
+
+
+class TestBridgeMortgageFloor:
+    """The floor is a spend level too, and it contains the payment:
+    its need erodes and ends with the mortgage the same way, so the
+    floor is never held to a payment that has shrunk or stopped."""
+
+    def floor_need(self, rest):
+        # Paid off in June five years out, against a bridge of this
+        # year plus nine: four full years of the payment, the payoff
+        # year's five payments and stub, then four years without.
+        floor = rest + 24_000
+        return (
+            floor * THIS_YEAR_LEFT
+            + sum(rest + eroded(n) for n in range(1, 5))
+            + rest
+            + 10_500 / 1.03**5
+            + 4 * rest
+        )
+
+    def test_a_plan_floor_erodes_and_ends_with_the_payment(self, client):
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000, floor_annual=40_000)
+        insert_assumption()
+        seed_mortgage_terms(payoff_years_out=5)
+        body = bridge(client)
+        floor_need = self.floor_need(rest=16_000)
+        assert body["floor"] == 40_000
+        assert body["floor_need"] == pytest.approx(floor_need)
+        assert body["floor_coverage"] == pytest.approx(850_000 / floor_need)
+        assert body["floor_trigger"] == pytest.approx(floor_need)
+
+    def test_a_mandatory_envelope_floor_gets_the_same_split(self, client):
+        # 500 + 2,000 a month of mandatory envelopes is a 30,000 floor,
+        # 6,000 of it not the payment.
+        seed_bridge_portfolio()
+        insert_category("Groceries", 500)
+        insert_category("Mortgage", 2_000)
+        insert_spend_plan(annual_target=70_000)
+        insert_assumption()
+        seed_mortgage_terms(payoff_years_out=5)
+        body = bridge(client)
+        assert body["floor_source"] == "mandatory"
+        assert body["floor_need"] == pytest.approx(self.floor_need(rest=6_000))
+
+    def test_the_adjusted_floor_need_decides_floor_short(self, client):
+        # Flat, a 95,000 floor needs more than the 850,000 reachable;
+        # with the payment ending five years out it is covered.
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=120_000, floor_annual=95_000)
+        insert_assumption()
+        seed_mortgage_terms(payoff_years_out=5)
+        body = bridge(client)
+        assert 95_000 * BRIDGE_YEARS > 850_000
+        assert body["floor_coverage"] > 1
+        assert body["zone"] == "cut"
+
+    def test_a_what_if_spend_still_leaves_the_floor_alone(self, client):
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000, floor_annual=40_000)
+        insert_assumption()
+        seed_mortgage_terms(payoff_years_out=5)
+        body = bridge(client, spend=140_000)
+        assert body["floor_need"] == pytest.approx(self.floor_need(rest=16_000))
+
+    def test_no_mortgage_terms_leave_the_floor_need_as_it_was(self, client):
+        seed_bridge_portfolio()
+        insert_spend_plan(annual_target=70_000, floor_annual=40_000)
+        insert_assumption()
+        assert bridge(client)["floor_need"] == pytest.approx(40_000 * BRIDGE_YEARS)
