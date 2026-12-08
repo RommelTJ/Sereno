@@ -1,5 +1,6 @@
 """Mortgage amortization: a balance, a rate, and a monthly payment solved
-to a month count and the interest paid getting there. Pure math over the
+to a month count, the interest paid getting there, and the stub the last
+month owes. Pure math over the
 caller's numbers — fetching the balance from the ledger and the terms from
 config is the API layer's job.
 
@@ -15,6 +16,9 @@ from dataclasses import dataclass
 class Amortization:
     months: int
     total_interest: float
+    # What the last month owes: the stub, not another full payment. Zero
+    # when there is nothing left to pay.
+    final_payment: float
 
 
 def amortize(
@@ -29,6 +33,7 @@ def amortize(
     monthly_rate = annual_rate / 12
     months = 0
     total_interest = 0.0
+    payment = 0.0
     while balance > 0:
         interest = balance * monthly_rate
         if monthly_payment <= interest:
@@ -38,4 +43,4 @@ def amortize(
         total_interest += interest
         balance = balance + interest - payment
         months += 1
-    return Amortization(months=months, total_interest=total_interest)
+    return Amortization(months=months, total_interest=total_interest, final_payment=payment)
