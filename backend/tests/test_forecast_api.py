@@ -931,3 +931,222 @@ class TestFirstUnlockAge:
         insert_balance(eth, 400_000, cost_basis=4_000)
         seed_config()
         assert client.get("/api/forecast").json()["first_unlock_age"] is None
+
+
+# A made-up mortgage: $2,000 a month at a zero rate, so the schedule is
+# plain division, sized to end on a $500 stub in June ten years out.
+PAYMENT = 2_000
+PAYOFF_YEAR = TODAY.year + 10
+PAYOFF_MONTH = 6
+PAYOFF_YEAR_PAYMENTS = 5 * PAYMENT + 500
+
+
+def seed_mortgage(*, balance="schedule", terms=True):
+    """A liability account, its ledger balance dated today, and the
+    terms. The default balance leaves exactly enough payments to end in
+    June of PAYOFF_YEAR; balance=None enters no balance row at all."""
+    account = execute(
+        "INSERT INTO account (name, kind, tax_treatment, is_liability, is_investable)"
+        " VALUES ('Mortgage', 'mortgage', 'NONE', 1, 0)",
+        (),
+    )
+    if balance == "schedule":
+        months = 10 * 12 + PAYOFF_MONTH - TODAY.month
+        balance = (months - 1) * PAYMENT + 500
+    if balance is not None:
+        insert_balance(account, balance)
+    if terms:
+        execute(
+            "INSERT INTO mortgage (effective_date, account_id, annual_rate, monthly_pi,"
+            " monthly_extra, monthly_escrow) VALUES (?, ?, 0, 1500, 500, 400)",
+            (TODAY.isoformat(), account),
+        )
+    return account
+
+
+def seed_flat_plan(annual_target=60_000, balance=10_000_000):
+    """One untaxed, ungated bucket and a return equal to inflation: the
+    real rate is zero and no draw owes tax, so the fall in the balance
+    from one January to the next is exactly what that year was
+    charged."""
+    account = insert_account("Tax-free", "hsa", tax_treatment="TAX_FREE", priority=4)
+    insert_balance(account, balance)
+    insert_spend_plan(annual_target=annual_target)
+    insert_assumption(return_pct=3, inflation_pct=3)
+    insert_tax_param()
+
+
+def charged(body, years_out):
+    """What the simulation drew in the year years_out from now."""
+
+    def total(point):
+        return point["eth"] + point["brokerage"] + point["retirement"] + point["hsa"]
+
+    series = body["series"]
+    return total(series[years_out]) - total(series[years_out + 1])
+
+
+class TestMortgage:
+    """The mortgage's P&I and extra principal are a fixed nominal
+    payment: the forecast runs in today's dollars, so the payment's
+    share of a spend level erodes with inflation every year and stops
+    at the payoff, while everything else stays flat. Escrow is not part
+    of it. Figures are made up."""
+
+    def test_the_first_year_is_charged_the_full_level(self, client):
+        seed_flat_plan()
+        seed_mortgage()
+        body = client.get("/api/forecast").json()
+        assert charged(body, 0) == pytest.approx(60_000)
+
+    def test_a_later_year_is_charged_the_eroded_payment(self, client):
+        # $36,000 of everything else, plus twelve $2,000 payments
+        # deflated by the years elapsed.
+        seed_flat_plan()
+        seed_mortgage()
+        body = client.get("/api/forecast").json()
+        assert charged(body, 1) == pytest.approx(36_000 + 24_000 / 1.03)
+        assert charged(body, 5) == pytest.approx(36_000 + 24_000 / 1.03**5)
+
+    def test_the_payoff_year_is_charged_only_the_payments_still_due(self, client):
+        seed_flat_plan()
+        seed_mortgage()
+        body = client.get("/api/forecast").json()
+        assert charged(body, 10) == pytest.approx(36_000 + PAYOFF_YEAR_PAYMENTS / 1.03**10)
+
+    def test_the_target_drops_by_the_payment_after_the_payoff(self, client):
+        # No band covers these years, so they fall back to the target,
+        # which contains a payment that has ended.
+        seed_flat_plan()
+        seed_mortgage()
+        body = client.get("/api/forecast").json()
+        assert charged(body, 11) == pytest.approx(36_000)
+        assert charged(body, 30) == pytest.approx(36_000)
+
+    def test_escrow_is_not_part_of_the_payment(self, client):
+        # The terms carry $400 of escrow; only P&I plus extra erodes.
+        seed_flat_plan()
+        seed_mortgage()
+        body = client.get("/api/forecast").json()
+        assert body["mortgage_adjustment"]["monthly_payment"] == 2_000.0
+
+    def test_a_band_starting_before_the_payoff_contains_the_payment(self, client):
+        # The band was written while the mortgage was running, so its
+        # amount holds the payment — through the erosion and past the
+        # payoff alike.
+        seed_flat_plan()
+        seed_mortgage()
+        save_bands(
+            client,
+            [
+                {
+                    "start_year": TODAY.year + 2,
+                    "end_year": TODAY.year + 14,
+                    "annual_amount": 70_000,
+                }
+            ],
+        )
+        body = client.get("/api/forecast").json()
+        assert charged(body, 5) == pytest.approx(46_000 + 24_000 / 1.03**5)
+        assert charged(body, 12) == pytest.approx(46_000)
+
+    def test_a_band_starting_in_the_payoff_year_is_charged_as_entered(self, client):
+        # A band that begins once the mortgage is ending was written
+        # with it gone: taking the payment out again would count the
+        # payoff twice.
+        seed_flat_plan()
+        seed_mortgage()
+        save_bands(
+            client,
+            [{"start_year": PAYOFF_YEAR, "end_year": None, "annual_amount": 50_000}],
+        )
+        body = client.get("/api/forecast").json()
+        assert charged(body, 10) == pytest.approx(50_000)
+        assert charged(body, 12) == pytest.approx(50_000)
+
+    def test_a_band_starting_after_the_payoff_is_charged_as_entered(self, client):
+        seed_flat_plan()
+        seed_mortgage()
+        save_bands(
+            client,
+            [{"start_year": PAYOFF_YEAR + 3, "end_year": None, "annual_amount": 50_000}],
+        )
+        body = client.get("/api/forecast").json()
+        assert charged(body, 12) == pytest.approx(36_000)
+        assert charged(body, 13) == pytest.approx(50_000)
+
+    def test_a_what_if_band_follows_the_same_rule(self, client):
+        seed_flat_plan()
+        seed_mortgage()
+        params = [
+            ("band", f"{TODAY.year + 2}:{TODAY.year + 6}:70000"),
+            ("band", f"{PAYOFF_YEAR}::50000"),
+        ]
+        body = client.get("/api/forecast", params=params).json()
+        assert charged(body, 5) == pytest.approx(46_000 + 24_000 / 1.03**5)
+        assert charged(body, 12) == pytest.approx(50_000)
+
+    def test_the_response_says_the_adjustment_is_applied(self, client):
+        seed_flat_plan()
+        seed_mortgage()
+        body = client.get("/api/forecast").json()
+        assert body["mortgage_adjustment"] == {
+            "monthly_payment": 2_000.0,
+            "payoff_date": f"{PAYOFF_YEAR}-{PAYOFF_MONTH:02d}-01",
+            "inflation_pct": 3.0,
+        }
+
+    def test_a_what_if_inflation_drives_the_erosion(self, client):
+        seed_flat_plan()
+        seed_mortgage()
+        body = client.get("/api/forecast", params={"return_pct": 5, "inflation_pct": 5}).json()
+        assert charged(body, 5) == pytest.approx(36_000 + 24_000 / 1.05**5)
+        assert body["mortgage_adjustment"]["inflation_pct"] == 5.0
+
+    def test_a_what_if_spend_scales_the_rest_not_the_payment(self, client):
+        # Living at $90,000 overall is $66,000 of everything else: the
+        # payment is fixed by the loan, not by the lifestyle.
+        seed_flat_plan()
+        seed_mortgage()
+        body = client.get("/api/forecast", params={"spend": 90_000}).json()
+        assert charged(body, 0) == pytest.approx(90_000)
+        assert charged(body, 5) == pytest.approx(66_000 + 24_000 / 1.03**5)
+        assert charged(body, 11) == pytest.approx(66_000)
+
+    def test_a_level_below_the_payment_never_charges_a_negative_rest(self, client):
+        # Net worth of $1,000,000 less the loan puts the 2% sensitivity
+        # level under the $24,000 payment. That row can owe the eroding
+        # payments and nothing else — never a credit for the difference.
+        seed_flat_plan(balance=1_000_000)
+        seed_mortgage()
+        body = client.get("/api/forecast").json()
+        lowest = body["sensitivity"][0]
+        assert lowest["spend"] < 24_000
+        payments = sum(24_000 / 1.03**n for n in range(10)) + PAYOFF_YEAR_PAYMENTS / 1.03**10
+        assert lowest["balance_at_100"] == pytest.approx(1_000_000 - payments)
+
+    def test_no_mortgage_terms_leave_the_forecast_as_it_was(self, client):
+        seed_flat_plan()
+        seed_mortgage(terms=False)
+        body = client.get("/api/forecast").json()
+        assert body["mortgage_adjustment"] is None
+        assert charged(body, 5) == pytest.approx(60_000)
+        assert charged(body, 30) == pytest.approx(60_000)
+
+    def test_terms_without_a_balance_leave_the_forecast_as_it_was(self, client):
+        # No balance, no schedule: there is no payoff to end the
+        # payment at.
+        seed_flat_plan()
+        seed_mortgage(balance=None)
+        body = client.get("/api/forecast").json()
+        assert body["mortgage_adjustment"] is None
+        assert charged(body, 5) == pytest.approx(60_000)
+
+    def test_a_paid_off_loan_leaves_the_forecast_as_it_was(self, client):
+        # Once the balance is zero the levels are read as entered: the
+        # plan is expected to have dropped the payment by then.
+        seed_flat_plan()
+        seed_mortgage(balance=0)
+        body = client.get("/api/forecast").json()
+        assert body["mortgage_adjustment"] is None
+        assert charged(body, 5) == pytest.approx(60_000)
