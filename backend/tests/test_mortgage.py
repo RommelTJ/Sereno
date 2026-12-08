@@ -55,6 +55,28 @@ class TestSchedule:
         assert schedule.total_interest == pytest.approx(34698.80, abs=0.01)
 
 
+class TestFinalPayment:
+    """The last month owes whatever is left, not another full payment —
+    the figure a calendar of payments needs for the month the loan ends."""
+
+    def test_the_last_month_owes_the_stub(self):
+        # The hand-checkable schedule's third month: 15.10 of balance
+        # plus 0.151 of interest.
+        assert solve().final_payment == pytest.approx(15.251)
+
+    def test_the_payments_sum_to_the_balance_plus_the_interest(self):
+        schedule = solve(balance=150000, annual_rate=0.03, monthly_payment=1075)
+        paid = (schedule.months - 1) * 1075 + schedule.final_payment
+        assert paid == pytest.approx(150000 + schedule.total_interest)
+
+    def test_an_exact_schedule_ends_on_a_full_payment(self):
+        schedule = solve(balance=12000, annual_rate=0.0, monthly_payment=1000)
+        assert schedule.final_payment == pytest.approx(1000)
+
+    def test_a_paid_off_balance_owes_no_final_payment(self):
+        assert solve(balance=0.0).final_payment == 0.0
+
+
 class TestExtraPrincipal:
     def test_a_bigger_payment_shortens_the_term(self):
         assert solve(monthly_payment=1000).months < solve(monthly_payment=500).months
