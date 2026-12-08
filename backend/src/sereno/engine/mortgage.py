@@ -7,6 +7,11 @@ config is the API layer's job.
 Escrow never appears here. Property tax and insurance ride along with the
 payment but pay down no principal, so folding them in would shorten the
 schedule that the payoff date depends on.
+
+The planners run in today's dollars, and a fixed payment is not in
+them: its nominal amount never moves, so its real cost falls every year
+with inflation and stops at the payoff. real_annual_payment prices one
+calendar year of it that way.
 """
 
 from dataclasses import dataclass
@@ -44,3 +49,36 @@ def amortize(
         balance = balance + interest - payment
         months += 1
     return Amortization(months=months, total_interest=total_interest, final_payment=payment)
+
+
+@dataclass(frozen=True)
+class FixedPayment:
+    """A fixed nominal payment on the calendar: monthly every month
+    through the payoff month, whose own payment is the final stub."""
+
+    monthly: float
+    final: float
+    payoff_year: int
+    payoff_month: int
+
+
+def real_annual_payment(
+    payment: FixedPayment,
+    *,
+    year: int,
+    base_year: int,
+    inflation_pct: float,
+) -> float:
+    """One calendar year of the payment in base_year's dollars. Every
+    year before the payoff year owes twelve full payments, the payoff
+    year owes its months up to the payoff plus the stub, and later
+    years owe nothing. The nominal total is then deflated by the whole
+    years elapsed since base_year — the planners' annual grain, so the
+    base year itself is never deflated."""
+    if year > payment.payoff_year:
+        return 0.0
+    if year < payment.payoff_year:
+        nominal = 12 * payment.monthly
+    else:
+        nominal = (payment.payoff_month - 1) * payment.monthly + payment.final
+    return nominal / (1 + inflation_pct / 100) ** max(0, year - base_year)
