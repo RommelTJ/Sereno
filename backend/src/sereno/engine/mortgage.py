@@ -11,7 +11,9 @@ schedule that the payoff date depends on.
 The planners run in today's dollars, and a fixed payment is not in
 them: its nominal amount never moves, so its real cost falls every year
 with inflation and stops at the payoff. real_annual_payment prices one
-calendar year of it that way.
+calendar year of it that way, and split_spend applies that to a spend
+level that contains the payment — only the fixed share erodes, the rest
+stays in today's dollars.
 """
 
 from dataclasses import dataclass
@@ -82,3 +84,22 @@ def real_annual_payment(
     else:
         nominal = (payment.payoff_month - 1) * payment.monthly + payment.final
     return nominal / (1 + inflation_pct / 100) ** max(0, year - base_year)
+
+
+def split_spend(
+    level: float,
+    payment: FixedPayment,
+    *,
+    year: int,
+    base_year: int,
+    inflation_pct: float,
+) -> float:
+    """What a spend level that contains the payment costs in one year,
+    in base_year's dollars. The level holds twelve payments at today's
+    value; those come out and the year's real cost goes in, so the rest
+    of the spending is untouched. A level smaller than the payment —
+    a low what-if — floors the rest at zero instead of going negative."""
+    rest = max(0.0, level - 12 * payment.monthly)
+    return rest + real_annual_payment(
+        payment, year=year, base_year=base_year, inflation_pct=inflation_pct
+    )
