@@ -318,7 +318,12 @@ The funds slice:
   finish by 2027-08", "$X / mo · ~Y yrs to target", "✓ fully funded — ready
   to spend", …). Notes are computed server-side from the fund's own numbers,
   never hand-typed, so they can't go stale; dates in notes stay ISO —
-  display formatting is the frontend's job. Reading the funds applies the
+  display formatting is the frontend's job. Beside the note each fund
+  carries `details`: the hand-typed context behind it — the estimates
+  that set a target, the subscriptions a goal covers — returned exactly
+  as stored, line breaks included, and null when none was typed. The
+  two never mix: `note` is computed on every read and never stored,
+  `details` is stored and never computed. Reading the funds applies the
   monthly plans lazily: with no scheduler in the stack, each active fund
   with a `monthly_plan` receives any missing contribution entries
   (`source = 'monthly_plan'`, one per 1st-of-month since its latest planned
@@ -345,6 +350,9 @@ The funds slice:
   blank `target_amount` is an open-ended fund (no finish line, so no
   progress percent — just a parked balance and a monthly plan). An
   optional `emoji` labels the fund like accounts and categories have.
+  Optional `details` carry the hand-typed context: the whitespace around
+  them is stripped, the line breaks inside are kept, and a blank value
+  is stored as null.
   Creation appends a zero `fund_entry` dated today, the way a new account
   gets its first balance row — the anchor the monthly-plan catch-up dates
   its contributions from, even before any saved amount is posted.
@@ -390,13 +398,17 @@ The funds slice:
   clears the other column, so a matching mistake can be undone. No
   balance is ever touched. Returns the entry as the fund log reads it.
 - `PUT /api/funds/{id}` — revises the fund's `name`, `emoji`,
-  `target_amount` and `monthly_plan` in place — the fund row is a
+  `target_amount`, `monthly_plan` and `details` in place — the fund row is a
   dimension, like a category rename, so its identity fields are mutable
   and the append-only entry history is never rewritten. The update is
   partial: every field is optional and only those the body carries are
   written, so a plan-only edit keeps the name and the target, and a
   rename keeps the fund funding. An explicit null emoji clears it; an
-  omitted one keeps it. A `target_amount` is positive, as on create; an
+  omitted one keeps it. `details` follow the same rule: omitted, they
+  stay as typed; an explicit null or a blank string clears them; anything
+  else is stored with the whitespace around it stripped. They are as
+  inert as a rename — a details edit settles nothing and appends no
+  entry. A `target_amount` is positive, as on create; an
   explicit null makes the fund open-ended, and an omitted one keeps the
   stored target. The balance already parked stays where it is: a target
   lowered below it reads "✓ fully funded — ready to spend" and releases

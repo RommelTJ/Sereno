@@ -295,10 +295,14 @@ second row on a phone. Either stat reads `$—` until a balance exists.
 - **Funds & goals** (<http://localhost:5173/funds>) — sinking funds and
   dated goals as one concept, in a single card: a header with the total
   parked, the dashed **+ New fund or goal** form (name, a curated emoji
-  select, target, saved, target date — blank = sinking fund — and
-  $/month), then each fund with its emoji-led
+  select, target, saved, a multi-line Notes textarea, target date —
+  blank = sinking fund — and $/month), then each fund with its emoji-led
   name, meta line, `saved / target` amount, progress bar, the
-  server-derived note from `GET /api/funds`, rendered verbatim, a Top up
+  server-derived note from `GET /api/funds`, rendered verbatim, the
+  fund's hand-typed `details` behind a collapsed **Notes** disclosure —
+  rendered only when the fund has any, so a fund without them shows
+  nothing, with the typed line breaks kept once it is opened, and
+  opening it or tapping into the text never selects the card — a Top up
   button that opens an inline $ amount input beside a source select —
   a regular top-up (the default, counts against this month) or "From
   last month's leftover", posted as `source = 'rollover'` so the new
@@ -321,13 +325,16 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   unchanged value posts nothing, while $0 is a real correction — an
   Edit
   button that opens an inline Name input, the same curated emoji select as
-  the new-fund form, a Target $ input, and a $ / month input, each
-  prefilled with the fund's current values — Save revises all four via
+  the new-fund form, a Target $ input, a $ / month input, and a
+  multi-line Notes textarea, each
+  prefilled with the fund's current values — Save revises all five via
   `PUT /api/funds/{id}` (a blank Target $ makes the fund open-ended, as
   it does on the new-fund form, a blank $ / month pauses funding without
-  archiving, a blank emoji clears it, and a blank name saves nothing) and
-  refetches so the name, emoji, `saved / target` amount, progress bar and
-  note update — a raised target reopens a finished fund, which resumes
+  archiving, a blank emoji clears it, emptied Notes clear the details,
+  and a blank name saves nothing) and
+  refetches so the name, emoji, `saved / target` amount, progress bar,
+  note and Notes disclosure update — a raised target reopens a finished
+  fund, which resumes
   funding on the next 1st, a $ / month set on a paused fund resumes it
   on the next 1st too, with the paused months never backfilled, and a
   target lowered below the balance turns
@@ -340,8 +347,9 @@ second row on a phone. Either stat reads `$—` until a balance exists.
   balance to zero a hand-entered balance first when it should not
   come back). Completed funds turn accent green; open-ended funds (no target)
   show just their balance, with no bar. Submitting the form posts the
-  dimension row to `POST /api/funds`, appends any initial saved amount via
-  `POST /api/fund-entries`, and refetches the list.
+  dimension row to `POST /api/funds` — typed Notes ride along as
+  `details`, and blank ones are left out — appends any initial saved
+  amount via `POST /api/fund-entries`, and refetches the list.
   Beside the card, from `lg` up, sits the **Fund log** — the funds take
   two thirds, the log the last third; below `lg` it stacks under the
   funds. It reads `GET /api/fund-entries` for one calendar month, opening
