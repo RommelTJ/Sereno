@@ -26,12 +26,14 @@ def insert_fund(
     monthly_plan=None,
     active=1,
     emoji=None,
+    details=None,
 ):
     conn = connect()
     try:
         cursor = conn.execute(
-            "INSERT INTO fund (name, kind, target_amount, target_date, monthly_plan, active, emoji)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO fund"
+            " (name, kind, target_amount, target_date, monthly_plan, active, emoji, details)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 name,
                 kind,
@@ -40,6 +42,7 @@ def insert_fund(
                 to_cents(monthly_plan),
                 active,
                 emoji,
+                details,
             ),
         )
         conn.commit()
@@ -131,6 +134,7 @@ class TestGetFunds:
                 "monthly_plan": 500,
                 "balance": 10000,
                 "note": "$500 / mo · ~3.3 yrs to target",
+                "details": None,
             },
             {
                 "id": pool_id,
@@ -142,8 +146,24 @@ class TestGetFunds:
                 "monthly_plan": None,
                 "balance": 14000,
                 "note": "✓ fully funded — ready to spend",
+                "details": None,
             },
         ]
+
+    def test_a_fund_carries_its_hand_typed_details(self, client):
+        # details is the one hand-typed field: returned exactly as stored,
+        # line breaks and all, beside the note that is still derived from
+        # the fund's numbers.
+        fund_id = insert_fund(
+            "Front door",
+            target_amount=6000,
+            monthly_plan=250,
+            details="Estimate A — $4,200\nEstimate B — $5,100",
+        )
+        insert_fund_entry(fund_id, first_of_month(), 1000)
+        (fund,) = client.get("/api/funds").json()
+        assert fund["details"] == "Estimate A — $4,200\nEstimate B — $5,100"
+        assert fund["note"] == "$250 / mo · ~1.7 yrs to target"
 
     def test_omits_inactive_funds(self, client):
         insert_fund("Old fund", active=0)
