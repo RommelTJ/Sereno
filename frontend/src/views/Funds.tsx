@@ -40,9 +40,10 @@ const SIDE_BY_SIDE = '(min-width: 64rem)'
 // the others — and keeps a single Save/Cancel pair on screen.
 type RowForm = 'plan' | 'topup' | 'correct' | null
 
-// Clicks landing on the card's own controls — its buttons and the inline
-// forms' fields — never toggle the card's selection.
-const CARD_CONTROLS = 'button, input, select, textarea, label'
+// Clicks landing on the card's own controls — its buttons, the inline
+// forms' fields, and the notes disclosure with the text inside it —
+// never toggle the card's selection.
+const CARD_CONTROLS = 'button, input, select, textarea, label, details'
 
 function FundRow({
   fund,
@@ -190,6 +191,14 @@ function FundRow({
       >
         {view.note}
       </p>
+      {fund.details && (
+        <details className="mt-[5px] text-[11.5px] text-muted-2">
+          <summary className="cursor-pointer font-semibold">Notes</summary>
+          <p className="mt-1 whitespace-pre-wrap break-words">
+            {fund.details}
+          </p>
+        </details>
+      )}
       {form === 'plan' && (
         <div className="mt-2 flex flex-wrap items-end gap-2">
           <label htmlFor={`fund-name-${fund.id}`} className="block">
