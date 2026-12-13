@@ -86,7 +86,16 @@ beforeEach(() => {
 
 const fillForm = async (
   fields: Partial<
-    Record<'Name' | 'Emoji' | 'Target $' | 'Saved $' | 'Target date' | '$ / month', string>
+    Record<
+      | 'Name'
+      | 'Emoji'
+      | 'Target $'
+      | 'Saved $'
+      | 'Target date'
+      | '$ / month'
+      | 'Notes',
+      string
+    >
   >,
 ) => {
   const form = await screen.findByTestId('new-fund-form')
@@ -216,6 +225,45 @@ describe('+ New fund or goal form', () => {
       }),
     )
     expect(within(form).getByLabelText('Emoji')).toHaveValue('')
+  })
+
+  it('posts the typed notes with the new fund', async () => {
+    const details = 'Flights — $900\nHotel — $1,200'
+    const fetchMock = stubApi({
+      ...ROUTES,
+      'POST /api/funds': { ...CREATED, kind: 'sinking', details },
+    })
+    renderFunds()
+    const form = await fillForm({
+      Name: 'Vacation',
+      Notes: '  Flights — $900\nHotel — $1,200\n',
+    })
+    expect(within(form).getByLabelText('Notes').tagName).toBe('TEXTAREA')
+
+    fireEvent.click(within(form).getByRole('button', { name: '+ Add' }))
+
+    await waitFor(() =>
+      expect(postBody(fetchMock, '/api/funds')).toEqual({
+        name: 'Vacation',
+        details,
+      }),
+    )
+    expect(within(form).getByLabelText('Notes')).toHaveValue('')
+  })
+
+  it('omits notes left blank', async () => {
+    const fetchMock = stubApi({
+      ...ROUTES,
+      'POST /api/funds': { ...CREATED, kind: 'sinking' },
+    })
+    renderFunds()
+    const form = await fillForm({ Name: 'Vacation', Notes: '  \n ' })
+
+    fireEvent.click(within(form).getByRole('button', { name: '+ Add' }))
+
+    await waitFor(() =>
+      expect(postBody(fetchMock, '/api/funds')).toEqual({ name: 'Vacation' }),
+    )
   })
 
   it('omits a blank target and date so the fund is open-ended', async () => {
