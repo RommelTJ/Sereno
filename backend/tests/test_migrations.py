@@ -579,3 +579,19 @@ def test_category_modification_backfills_from_discretionary_expenses(conn, tmp_p
         (1, "2026-10", 3, "2026-10-02 12:00:00"),
         (4, "2026-10", 4, "2026-10-02 12:00:00"),
     ]
+
+
+def test_fund_details_leaves_existing_funds_without_any(conn, tmp_path):
+    # A database migrated before 0025 existed holds funds that never had
+    # hand-typed details. Nothing is backfilled: they read NULL, which
+    # the API returns as no details at all.
+    for sql_file in sorted(MIGRATIONS_DIR.glob("*.sql")):
+        if sql_file.name < "0025":
+            (tmp_path / sql_file.name).write_text(sql_file.read_text())
+    migrate(conn, tmp_path)
+    conn.execute("INSERT INTO fund (name, kind) VALUES ('Front door', 'sinking')")
+    migration = "0025_fund_details.sql"
+    (tmp_path / migration).write_text((MIGRATIONS_DIR / migration).read_text())
+    assert migrate(conn, tmp_path) == [migration]
+    row = conn.execute("SELECT name, details FROM fund").fetchone()
+    assert tuple(row) == ("Front door", None)
