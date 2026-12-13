@@ -705,6 +705,7 @@ export interface FundInput {
   target_amount?: number
   target_date?: string
   monthly_plan?: number
+  details?: string
 }
 
 // Revises the fund in place — the fund row is a dimension, so its identity

@@ -80,10 +80,10 @@ export interface NewFund {
 }
 
 // The form's raw fields → what to post. Returns null without a name —
-// nothing should be posted. Blank emoji, target, date and monthly plan are
-// omitted so the server treats them as unset (no emoji / open-ended /
-// sinking); the saved amount becomes the first fund entry, appended after
-// the fund is created.
+// nothing should be posted. Blank emoji, target, date, monthly plan and
+// details are omitted so the server treats them as unset (no emoji /
+// open-ended / sinking / no details); the saved amount becomes the first
+// fund entry, appended after the fund is created.
 export function newFund(
   name: string,
   emoji: string,
@@ -91,11 +91,13 @@ export function newFund(
   rawSaved: string,
   targetDate: string,
   rawMonthly: string,
+  rawDetails: string,
 ): NewFund | null {
   const trimmed = name.trim()
   if (!trimmed) return null
   const target = parseAmount(rawTarget)
   const monthly = parseAmount(rawMonthly)
+  const details = rawDetails.trim()
   return {
     fund: {
       name: trimmed,
@@ -103,6 +105,7 @@ export function newFund(
       ...(target ? { target_amount: target } : {}),
       ...(targetDate ? { target_date: targetDate } : {}),
       ...(monthly ? { monthly_plan: monthly } : {}),
+      ...(details ? { details } : {}),
     },
     saved: parseAmount(rawSaved),
   }
