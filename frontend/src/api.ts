@@ -204,6 +204,9 @@ export interface BudgetYear {
   months: BudgetYearMonth[]
 }
 
+// note is derived server-side from the fund's own numbers on every read;
+// details is the hand-typed context beside it, stored as typed (line
+// breaks included) and null when there is none.
 export interface Fund {
   id: number
   name: string
@@ -214,6 +217,7 @@ export interface Fund {
   monthly_plan: number | null
   balance: number
   note: string
+  details: string | null
 }
 
 // One line of the fund log (GET /api/fund-entries): delta is the signed
@@ -707,12 +711,13 @@ export interface FundInput {
 // fields are mutable and its entry history is untouched. Every field is
 // optional server-side: an omitted one keeps its stored value. A null
 // monthly_plan pauses funding without archiving; a null emoji clears it;
-// a null target_amount makes the fund open-ended.
+// a null target_amount makes the fund open-ended; null details clear them.
 export interface FundUpdate {
   name?: string
   emoji?: string | null
   target_amount: number | null
   monthly_plan: number | null
+  details: string | null
 }
 
 // POST /api/funds/{id}/top-up appends a 'top_up' entry with the delta as

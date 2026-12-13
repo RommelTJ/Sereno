@@ -73,6 +73,7 @@ function FundRow({
   const [emoji, setEmoji] = useState('')
   const [target, setTarget] = useState('')
   const [monthly, setMonthly] = useState('')
+  const [details, setDetails] = useState('')
   const [amount, setAmount] = useState('')
   const [source, setSource] = useState<TopUpSource>('top_up')
   const [asOf, setAsOf] = useState(todayIso)
@@ -83,6 +84,7 @@ function FundRow({
     setEmoji(fund.emoji ?? '')
     setTarget(fund.target_amount === null ? '' : String(fund.target_amount))
     setMonthly(fund.monthly_plan === null ? '' : String(fund.monthly_plan))
+    setDetails(fund.details ?? '')
     setForm('plan')
   }
 
@@ -105,7 +107,10 @@ function FundRow({
     if (!name.trim()) return
     setSaving(true)
     try {
-      await onSavePlan(fund.id, fundEdit(name, emoji, target, monthly))
+      await onSavePlan(
+        fund.id,
+        fundEdit(name, emoji, target, monthly, details),
+      )
       setForm(null)
     } finally {
       setSaving(false)
@@ -222,6 +227,19 @@ function FundRow({
               placeholder="blank = paused"
               value={monthly}
               onChange={(event) => setMonthly(event.target.value)}
+            />
+          </label>
+          <label
+            htmlFor={`fund-details-${fund.id}`}
+            className="block basis-full"
+          >
+            <FieldLabel text="Notes" />
+            <textarea
+              id={`fund-details-${fund.id}`}
+              rows={3}
+              className="mt-1 w-full rounded-input border border-input-border bg-card px-3 py-2 text-sm"
+              value={details}
+              onChange={(event) => setDetails(event.target.value)}
             />
           </label>
           <button
