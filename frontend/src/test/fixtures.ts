@@ -321,8 +321,9 @@ export const QUICK_LINKS = [
 
 // Active funds, exactly as GET /api/funds returns them: dimension rows plus
 // the latest fund_entry balance and the server-derived note. The Bike fund
-// is fully funded; the Travel fund is open-ended (no target) and has no
-// emoji, covering the plain-name fallback.
+// is fully funded and the only one with hand-typed details; the Travel
+// fund is open-ended (no target) and has no emoji, covering the
+// plain-name fallback.
 export const FUNDS = [
   {
     id: 1,
@@ -334,6 +335,7 @@ export const FUNDS = [
     monthly_plan: 500,
     balance: 10_000,
     note: '$500 / mo · ~3.3 yrs to target',
+    details: null,
   },
   {
     id: 2,
@@ -345,6 +347,7 @@ export const FUNDS = [
     monthly_plan: null,
     balance: 10_000,
     note: '✓ fully funded — ready to spend',
+    details: 'Frame — $6,400\nWheels — $2,100',
   },
   {
     id: 3,
@@ -356,6 +359,7 @@ export const FUNDS = [
     monthly_plan: 300,
     balance: 4_200,
     note: '$300 / mo · open-ended',
+    details: null,
   },
 ]
 

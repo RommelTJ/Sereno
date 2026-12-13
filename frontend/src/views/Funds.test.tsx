@@ -77,6 +77,7 @@ const CREATED = {
   monthly_plan: 250,
   balance: 0,
   note: 'needs $438 / mo to finish by 2027-03',
+  details: null,
 }
 
 beforeEach(() => {
@@ -354,6 +355,7 @@ describe('editing a fund plan', () => {
       emoji: '🚨',
       target_amount: 30000,
       monthly_plan: 1000,
+      details: null,
     })
     expect(
       within(rows[0]).queryByLabelText('$ / month'),
@@ -389,6 +391,7 @@ describe('editing a fund plan', () => {
       emoji: null,
       target_amount: null,
       monthly_plan: null,
+      details: null,
     })
   })
 
@@ -459,6 +462,7 @@ describe('editing a fund name and emoji', () => {
       emoji: '✈️',
       target_amount: null,
       monthly_plan: 300,
+      details: null,
     })
   })
 
@@ -485,6 +489,85 @@ describe('editing a fund name and emoji', () => {
         emoji: null,
         target_amount: 30000,
         monthly_plan: 500,
+        details: null,
+      }),
+    )
+  })
+})
+
+describe("editing a fund's notes", () => {
+  it('reveals a Notes textarea prefilled with the current details', async () => {
+    renderFunds()
+
+    const rows = await screen.findAllByTestId('fund-row')
+    fireEvent.click(within(rows[1]).getByRole('button', { name: 'Edit' }))
+
+    const notes = within(rows[1]).getByLabelText('Notes')
+    expect(notes.tagName).toBe('TEXTAREA')
+    expect(notes).toHaveValue('Frame — $6,400\nWheels — $2,100')
+  })
+
+  it('prefills a blank textarea for a fund with none', async () => {
+    renderFunds()
+
+    const rows = await screen.findAllByTestId('fund-row')
+    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Edit' }))
+
+    expect(within(rows[0]).getByLabelText('Notes')).toHaveValue('')
+  })
+
+  it('saves the typed notes, line breaks kept and the edges trimmed', async () => {
+    const noted = { ...FUNDS[2], details: 'Flights — $900\nHotel — $1,200' }
+    const routes: Record<string, unknown> = {
+      ...ROUTES,
+      'PUT /api/funds/3': noted,
+    }
+    const fetchMock = stubApi(routes)
+    renderFunds()
+    const rows = await screen.findAllByTestId('fund-row')
+    fireEvent.click(within(rows[2]).getByRole('button', { name: 'Edit' }))
+    fireEvent.change(within(rows[2]).getByLabelText('Notes'), {
+      target: { value: '  Flights — $900\nHotel — $1,200\n' },
+    })
+    routes['/api/funds'] = [...FUNDS.slice(0, 2), noted]
+
+    fireEvent.click(within(rows[2]).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(putBody(fetchMock, '/api/funds/3')).toEqual({
+        name: 'Travel fund',
+        emoji: null,
+        target_amount: null,
+        monthly_plan: 300,
+        details: 'Flights — $900\nHotel — $1,200',
+      }),
+    )
+  })
+
+  it('clears the notes when the textarea is emptied', async () => {
+    const cleared = { ...FUNDS[1], details: null }
+    const routes: Record<string, unknown> = {
+      ...ROUTES,
+      'PUT /api/funds/2': cleared,
+    }
+    const fetchMock = stubApi(routes)
+    renderFunds()
+    const rows = await screen.findAllByTestId('fund-row')
+    fireEvent.click(within(rows[1]).getByRole('button', { name: 'Edit' }))
+    fireEvent.change(within(rows[1]).getByLabelText('Notes'), {
+      target: { value: '' },
+    })
+    routes['/api/funds'] = [FUNDS[0], cleared, FUNDS[2]]
+
+    fireEvent.click(within(rows[1]).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(putBody(fetchMock, '/api/funds/2')).toEqual({
+        name: 'Bike fund',
+        emoji: '🚲',
+        target_amount: 10000,
+        monthly_plan: null,
+        details: null,
       }),
     )
   })
@@ -543,6 +626,7 @@ describe('editing a fund target', () => {
       emoji: '🚲',
       target_amount: 15000,
       monthly_plan: null,
+      details: 'Frame — $6,400\nWheels — $2,100',
     })
     expect(
       within(rows[1]).queryByLabelText('Target $'),
@@ -585,6 +669,7 @@ describe('editing a fund target', () => {
       emoji: '🚨',
       target_amount: 8000,
       monthly_plan: 500,
+      details: null,
     })
   })
 
@@ -619,6 +704,7 @@ describe('editing a fund target', () => {
       emoji: '🚨',
       target_amount: null,
       monthly_plan: 500,
+      details: null,
     })
   })
 })
