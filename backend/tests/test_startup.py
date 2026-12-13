@@ -43,6 +43,7 @@ def test_startup_applies_migrations(monkeypatch, tmp_path):
         "0022_category_modification.sql",
         "0023_anchor_mode.sql",
         "0024_bridge_guardrail.sql",
+        "0025_fund_details.sql",
     ]
 
 

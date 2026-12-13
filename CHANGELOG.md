@@ -4,6 +4,30 @@ Newest first. Each entry says what changed and why it was worth
 changing; the version it names is the one in the README header and
 in `GET /api/health`.
 
+v3.33.0 — Funds and goals carry free-text notes. A fund held only
+numbers, so the context behind them lived somewhere else: the
+contractor estimates that set a home-project fund's target, or the
+list of subscriptions a goal pays for, which is what its target has to
+be checked against. Each fund now has an optional `details` text, kept
+apart from `note` — the progress string that #15 made derived so it
+could never go stale. `note` is still computed from the fund's numbers
+on every read and never stored; `details` is stored and never
+computed. Migration 0025 adds the nullable column and backfills
+nothing. `GET /api/funds` returns `details` beside the note, exactly
+as stored. `POST /api/funds` takes it optionally, and
+`PUT /api/funds/{id}` revises it under the partial-update rules the
+other fields follow: omitted, it stays as typed; an explicit null or a
+blank string clears it; anything else is stored with the whitespace
+around it stripped and the line breaks inside kept, so a list stays a
+list. A details edit is as inert as a rename — it settles no plan and
+appends no entry. On Funds & goals both the **+ New fund or goal**
+form and a fund's Edit form gain a multi-line Notes textarea. The card
+shows the text only when a fund has any, behind a collapsed **Notes**
+disclosure, so a long list never stretches the card and a fund without
+notes looks as it did. It is a native disclosure — it opens on a tap,
+on iOS as on a desktop — and opening it, or tapping into the text to
+copy a figure, never selects the card.
+
 v3.32.0 — The forecast and the bridge guardrail charge the mortgage
 as the fixed payment it is. Both run in today's dollars and hold a
 spend level flat in them, which is right for groceries and wrong for

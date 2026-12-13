@@ -2,6 +2,8 @@
 
 Each fund carries its latest balance from fund_entry (append-only, like
 balance_entry) and a note derived from its own numbers — never hand-typed.
+The hand-typed context lives beside it in details, which is stored and
+never computed.
 """
 
 import sqlite3
@@ -10,6 +12,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import (
+    AfterValidator,
     BaseModel,
     Field,
     NonNegativeFloat,
@@ -38,6 +41,7 @@ class Fund(BaseModel):
     monthly_plan: float | None
     balance: float
     note: str
+    details: str | None
 
 
 def _fund(row: sqlite3.Row) -> Fund:
@@ -60,6 +64,19 @@ def _fund(row: sqlite3.Row) -> Fund:
     )
 
 
+def _blank_to_none(value: str | None) -> str | None:
+    return value or None
+
+
+# Hand-typed details as a request carries them: the whitespace around
+# them is stripped — the line breaks inside are the list — and a blank
+# value is no details at all, stored as NULL like an explicit null.
+Details = Annotated[
+    Annotated[str, StringConstraints(strip_whitespace=True)] | None,
+    AfterValidator(_blank_to_none),
+]
+
+
 class FundCreate(BaseModel):
     """kind is derived, never sent: a blank target_date means a sinking fund,
     a set date means a goal. A blank target_amount is an open-ended fund."""
@@ -69,6 +86,7 @@ class FundCreate(BaseModel):
     target_amount: PositiveFloat | None = None
     target_date: date | None = None
     monthly_plan: NonNegativeFloat | None = None
+    details: Details = None
 
 
 class FundUpdate(BaseModel):
@@ -77,12 +95,14 @@ class FundUpdate(BaseModel):
     the plan funding. An explicit null emoji clears it. A 0 or blank plan is
     stored as NULL — pausing and clearing are the same state, and "$0 / mo"
     never renders anywhere. A target is positive, as on create; an explicit
-    null target makes the fund open-ended."""
+    null target makes the fund open-ended. An explicit null or blank details
+    clears them; omitted, they stay as typed."""
 
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = None
     emoji: str | None = None
     target_amount: PositiveFloat | None = None
     monthly_plan: NonNegativeFloat | None = None
+    details: Details = None
 
 
 class FundTopUp(BaseModel):
@@ -240,7 +260,7 @@ def _fund_log_entry(row: sqlite3.Row) -> FundLogEntry:
 
 
 _FUND_QUERY = (
-    "SELECT id, name, emoji, kind, target_amount, target_date, monthly_plan,"
+    "SELECT id, name, emoji, kind, target_amount, target_date, monthly_plan, details,"
     " COALESCE((SELECT e.balance FROM fund_entry e WHERE e.fund_id = fund.id"
     "           ORDER BY e.as_of_date DESC, e.id DESC LIMIT 1), 0) AS balance"
     " FROM fund"
@@ -315,8 +335,9 @@ def list_funds(db: Db) -> list[Fund]:
 @router.post("/funds", status_code=201)
 def create_fund(fund: FundCreate, db: Db) -> Fund:
     cursor = db.execute(
-        "INSERT INTO fund (name, emoji, kind, target_amount, target_date, monthly_plan)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO fund"
+        " (name, emoji, kind, target_amount, target_date, monthly_plan, details)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
         (
             fund.name,
             fund.emoji,
@@ -324,6 +345,7 @@ def create_fund(fund: FundCreate, db: Db) -> Fund:
             to_cents(fund.target_amount),
             fund.target_date.isoformat() if fund.target_date else None,
             to_cents(fund.monthly_plan),
+            fund.details,
         ),
     )
     # The zero entry anchors the fund's history at creation, the way a new
@@ -344,9 +366,11 @@ def update_fund(fund_id: int, update: FundUpdate, db: Db) -> Fund:
     a category rename, so its identity fields are mutable and the
     append-only entry history is never rewritten. Only the fields the body
     carries are written: a plan-only edit keeps the name and emoji, and a
-    rename keeps the fund funding. A revised target moves the finish line
-    under the balance already parked — lowering it releases nothing — and
-    a NULL target makes the fund open-ended. A target that moves away — a
+    rename keeps the fund funding. Revised details are as inert as a
+    rename: nothing settles and no entry is appended. A revised target
+    moves the finish line under the balance already parked — lowering it
+    releases nothing — and a NULL target makes the fund open-ended. A
+    target that moves away — a
     higher one, or none — is the one edit that appends an entry: the
     catch-up reads the target each time it runs, so the months the fund
     sat at the old one would all read as owed. The plans due under the

@@ -77,6 +77,7 @@ const CREATED = {
   monthly_plan: 250,
   balance: 0,
   note: 'needs $438 / mo to finish by 2027-03',
+  details: null,
 }
 
 beforeEach(() => {
@@ -85,7 +86,16 @@ beforeEach(() => {
 
 const fillForm = async (
   fields: Partial<
-    Record<'Name' | 'Emoji' | 'Target $' | 'Saved $' | 'Target date' | '$ / month', string>
+    Record<
+      | 'Name'
+      | 'Emoji'
+      | 'Target $'
+      | 'Saved $'
+      | 'Target date'
+      | '$ / month'
+      | 'Notes',
+      string
+    >
   >,
 ) => {
   const form = await screen.findByTestId('new-fund-form')
@@ -152,6 +162,27 @@ describe('Funds & goals card', () => {
       within(rows[2]).getByText('$300 / mo · open-ended'),
     ).toBeInTheDocument()
   })
+
+  it("tucks a fund's details behind a collapsed Notes disclosure", async () => {
+    renderFunds()
+
+    const rows = await screen.findAllByTestId('fund-row')
+    const summary = within(rows[1]).getByText('Notes')
+    expect(summary.tagName).toBe('SUMMARY')
+    expect(summary.closest('details')).not.toHaveAttribute('open')
+    const details = within(rows[1]).getByText(/Frame — \$6,400/)
+    expect(details).not.toBeVisible()
+    // The typed line breaks are the list, so they are kept as typed.
+    expect(details.textContent).toBe('Frame — $6,400\nWheels — $2,100')
+    expect(details).toHaveClass('whitespace-pre-wrap')
+  })
+
+  it('shows no Notes on a fund without details', async () => {
+    renderFunds()
+
+    const rows = await screen.findAllByTestId('fund-row')
+    expect(within(rows[0]).queryByText('Notes')).not.toBeInTheDocument()
+  })
 })
 
 describe('+ New fund or goal form', () => {
@@ -215,6 +246,45 @@ describe('+ New fund or goal form', () => {
       }),
     )
     expect(within(form).getByLabelText('Emoji')).toHaveValue('')
+  })
+
+  it('posts the typed notes with the new fund', async () => {
+    const details = 'Flights — $900\nHotel — $1,200'
+    const fetchMock = stubApi({
+      ...ROUTES,
+      'POST /api/funds': { ...CREATED, kind: 'sinking', details },
+    })
+    renderFunds()
+    const form = await fillForm({
+      Name: 'Vacation',
+      Notes: '  Flights — $900\nHotel — $1,200\n',
+    })
+    expect(within(form).getByLabelText('Notes').tagName).toBe('TEXTAREA')
+
+    fireEvent.click(within(form).getByRole('button', { name: '+ Add' }))
+
+    await waitFor(() =>
+      expect(postBody(fetchMock, '/api/funds')).toEqual({
+        name: 'Vacation',
+        details,
+      }),
+    )
+    expect(within(form).getByLabelText('Notes')).toHaveValue('')
+  })
+
+  it('omits notes left blank', async () => {
+    const fetchMock = stubApi({
+      ...ROUTES,
+      'POST /api/funds': { ...CREATED, kind: 'sinking' },
+    })
+    renderFunds()
+    const form = await fillForm({ Name: 'Vacation', Notes: '  \n ' })
+
+    fireEvent.click(within(form).getByRole('button', { name: '+ Add' }))
+
+    await waitFor(() =>
+      expect(postBody(fetchMock, '/api/funds')).toEqual({ name: 'Vacation' }),
+    )
   })
 
   it('omits a blank target and date so the fund is open-ended', async () => {
@@ -354,6 +424,7 @@ describe('editing a fund plan', () => {
       emoji: '🚨',
       target_amount: 30000,
       monthly_plan: 1000,
+      details: null,
     })
     expect(
       within(rows[0]).queryByLabelText('$ / month'),
@@ -389,6 +460,7 @@ describe('editing a fund plan', () => {
       emoji: null,
       target_amount: null,
       monthly_plan: null,
+      details: null,
     })
   })
 
@@ -459,6 +531,7 @@ describe('editing a fund name and emoji', () => {
       emoji: '✈️',
       target_amount: null,
       monthly_plan: 300,
+      details: null,
     })
   })
 
@@ -485,6 +558,85 @@ describe('editing a fund name and emoji', () => {
         emoji: null,
         target_amount: 30000,
         monthly_plan: 500,
+        details: null,
+      }),
+    )
+  })
+})
+
+describe("editing a fund's notes", () => {
+  it('reveals a Notes textarea prefilled with the current details', async () => {
+    renderFunds()
+
+    const rows = await screen.findAllByTestId('fund-row')
+    fireEvent.click(within(rows[1]).getByRole('button', { name: 'Edit' }))
+
+    const notes = within(rows[1]).getByLabelText('Notes')
+    expect(notes.tagName).toBe('TEXTAREA')
+    expect(notes).toHaveValue('Frame — $6,400\nWheels — $2,100')
+  })
+
+  it('prefills a blank textarea for a fund with none', async () => {
+    renderFunds()
+
+    const rows = await screen.findAllByTestId('fund-row')
+    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Edit' }))
+
+    expect(within(rows[0]).getByLabelText('Notes')).toHaveValue('')
+  })
+
+  it('saves the typed notes, line breaks kept and the edges trimmed', async () => {
+    const noted = { ...FUNDS[2], details: 'Flights — $900\nHotel — $1,200' }
+    const routes: Record<string, unknown> = {
+      ...ROUTES,
+      'PUT /api/funds/3': noted,
+    }
+    const fetchMock = stubApi(routes)
+    renderFunds()
+    const rows = await screen.findAllByTestId('fund-row')
+    fireEvent.click(within(rows[2]).getByRole('button', { name: 'Edit' }))
+    fireEvent.change(within(rows[2]).getByLabelText('Notes'), {
+      target: { value: '  Flights — $900\nHotel — $1,200\n' },
+    })
+    routes['/api/funds'] = [...FUNDS.slice(0, 2), noted]
+
+    fireEvent.click(within(rows[2]).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(putBody(fetchMock, '/api/funds/3')).toEqual({
+        name: 'Travel fund',
+        emoji: null,
+        target_amount: null,
+        monthly_plan: 300,
+        details: 'Flights — $900\nHotel — $1,200',
+      }),
+    )
+  })
+
+  it('clears the notes when the textarea is emptied', async () => {
+    const cleared = { ...FUNDS[1], details: null }
+    const routes: Record<string, unknown> = {
+      ...ROUTES,
+      'PUT /api/funds/2': cleared,
+    }
+    const fetchMock = stubApi(routes)
+    renderFunds()
+    const rows = await screen.findAllByTestId('fund-row')
+    fireEvent.click(within(rows[1]).getByRole('button', { name: 'Edit' }))
+    fireEvent.change(within(rows[1]).getByLabelText('Notes'), {
+      target: { value: '' },
+    })
+    routes['/api/funds'] = [FUNDS[0], cleared, FUNDS[2]]
+
+    fireEvent.click(within(rows[1]).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(putBody(fetchMock, '/api/funds/2')).toEqual({
+        name: 'Bike fund',
+        emoji: '🚲',
+        target_amount: 10000,
+        monthly_plan: null,
+        details: null,
       }),
     )
   })
@@ -543,6 +695,7 @@ describe('editing a fund target', () => {
       emoji: '🚲',
       target_amount: 15000,
       monthly_plan: null,
+      details: 'Frame — $6,400\nWheels — $2,100',
     })
     expect(
       within(rows[1]).queryByLabelText('Target $'),
@@ -585,6 +738,7 @@ describe('editing a fund target', () => {
       emoji: '🚨',
       target_amount: 8000,
       monthly_plan: 500,
+      details: null,
     })
   })
 
@@ -619,6 +773,7 @@ describe('editing a fund target', () => {
       emoji: '🚨',
       target_amount: null,
       monthly_plan: 500,
+      details: null,
     })
   })
 })
@@ -1134,6 +1289,18 @@ describe('filtering the fund log to a fund', () => {
       'aria-pressed',
       'false',
     )
+  })
+
+  it("never toggles on the card's notes", async () => {
+    // Opening the notes, or tapping into them to copy a figure, is not
+    // a pick of the fund — below lg that would scroll the page away.
+    renderFunds()
+    const rows = await screen.findAllByTestId('fund-row')
+
+    fireEvent.click(within(rows[1]).getByText('Notes'))
+    fireEvent.click(within(rows[1]).getByText(/Frame — \$6,400/))
+
+    expect(nameButton('🚲 Bike fund')).toHaveAttribute('aria-pressed', 'false')
   })
 
   it("never toggles on the card's own buttons or forms", async () => {

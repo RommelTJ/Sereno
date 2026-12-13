@@ -1,6 +1,6 @@
 # Sereno
 
-**v3.32.0**
+**v3.33.0**
 
 A private, LAN-only personal finance tracker for two people. No auth, no cloud, no bank
 integrations — just a calm, queryable picture of your money: net worth month over month,
@@ -32,11 +32,13 @@ whole thing in plain SQL.
   with progress bars; overspending is allowed and simply reduces the headline number.
   A line under it says what is still free once every envelope takes the rest of its
   plan — the figure a one-off purchase is weighed against.
-- **Funds & goals** — sinking funds and dated goals as one concept. Notes are
-  auto-derived, never hand-typed: "needs $X/mo to finish by June", "~2 yrs to target",
-  "fully funded". A fund log beside them pages through each month's draws,
-  contributions, and corrections, labelled by the expense or income behind each draw
-  and filterable to one fund — tap a fund on Safe-to-spend to open its log.
+- **Funds & goals** — sinking funds and dated goals as one concept. Progress notes
+  are auto-derived, never hand-typed: "needs $X/mo to finish by June", "~2 yrs to
+  target", "fully funded". Each fund can also carry free-text notes of its own — the
+  estimates behind a target, the subscriptions a goal covers — tucked behind a
+  collapsed Notes line on its card. A fund log beside them pages through each month's
+  draws, contributions, and corrections, labelled by the expense or income behind each
+  draw and filterable to one fund — tap a fund on Safe-to-spend to open its log.
 
 ### Plan
 

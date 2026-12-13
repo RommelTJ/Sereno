@@ -15,10 +15,11 @@ function NewFundForm({ onAdd }: { onAdd: (input: NewFund) => Promise<void> }) {
   const [saved, setSaved] = useState('')
   const [date, setDate] = useState('')
   const [monthly, setMonthly] = useState('')
+  const [details, setDetails] = useState('')
   const [adding, setAdding] = useState(false)
 
   const handleAdd = async () => {
-    const input = newFund(name, emoji, target, saved, date, monthly)
+    const input = newFund(name, emoji, target, saved, date, monthly, details)
     if (!input) return
     setAdding(true)
     try {
@@ -29,6 +30,7 @@ function NewFundForm({ onAdd }: { onAdd: (input: NewFund) => Promise<void> }) {
       setSaved('')
       setDate('')
       setMonthly('')
+      setDetails('')
     } finally {
       setAdding(false)
     }
@@ -78,6 +80,16 @@ function NewFundForm({ onAdd }: { onAdd: (input: NewFund) => Promise<void> }) {
           />
         </label>
       </div>
+      <label htmlFor="new-fund-details" className="mt-[11px] block">
+        <FieldLabel text="Notes" />
+        <textarea
+          id="new-fund-details"
+          rows={2}
+          className={inputClasses}
+          value={details}
+          onChange={(event) => setDetails(event.target.value)}
+        />
+      </label>
       <div className="mt-[11px] grid grid-cols-1 items-end gap-[11px] sm:grid-cols-[1.4fr_1fr_auto]">
         <div>
           <label htmlFor="new-fund-date">

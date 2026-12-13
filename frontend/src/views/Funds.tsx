@@ -40,9 +40,10 @@ const SIDE_BY_SIDE = '(min-width: 64rem)'
 // the others — and keeps a single Save/Cancel pair on screen.
 type RowForm = 'plan' | 'topup' | 'correct' | null
 
-// Clicks landing on the card's own controls — its buttons and the inline
-// forms' fields — never toggle the card's selection.
-const CARD_CONTROLS = 'button, input, select, textarea, label'
+// Clicks landing on the card's own controls — its buttons, the inline
+// forms' fields, and the notes disclosure with the text inside it —
+// never toggle the card's selection.
+const CARD_CONTROLS = 'button, input, select, textarea, label, details'
 
 function FundRow({
   fund,
@@ -73,6 +74,7 @@ function FundRow({
   const [emoji, setEmoji] = useState('')
   const [target, setTarget] = useState('')
   const [monthly, setMonthly] = useState('')
+  const [details, setDetails] = useState('')
   const [amount, setAmount] = useState('')
   const [source, setSource] = useState<TopUpSource>('top_up')
   const [asOf, setAsOf] = useState(todayIso)
@@ -83,6 +85,7 @@ function FundRow({
     setEmoji(fund.emoji ?? '')
     setTarget(fund.target_amount === null ? '' : String(fund.target_amount))
     setMonthly(fund.monthly_plan === null ? '' : String(fund.monthly_plan))
+    setDetails(fund.details ?? '')
     setForm('plan')
   }
 
@@ -105,7 +108,10 @@ function FundRow({
     if (!name.trim()) return
     setSaving(true)
     try {
-      await onSavePlan(fund.id, fundEdit(name, emoji, target, monthly))
+      await onSavePlan(
+        fund.id,
+        fundEdit(name, emoji, target, monthly, details),
+      )
       setForm(null)
     } finally {
       setSaving(false)
@@ -185,6 +191,14 @@ function FundRow({
       >
         {view.note}
       </p>
+      {fund.details && (
+        <details className="mt-[5px] text-[11.5px] text-muted-2">
+          <summary className="cursor-pointer font-semibold">Notes</summary>
+          <p className="mt-1 whitespace-pre-wrap break-words">
+            {fund.details}
+          </p>
+        </details>
+      )}
       {form === 'plan' && (
         <div className="mt-2 flex flex-wrap items-end gap-2">
           <label htmlFor={`fund-name-${fund.id}`} className="block">
@@ -222,6 +236,19 @@ function FundRow({
               placeholder="blank = paused"
               value={monthly}
               onChange={(event) => setMonthly(event.target.value)}
+            />
+          </label>
+          <label
+            htmlFor={`fund-details-${fund.id}`}
+            className="block basis-full"
+          >
+            <FieldLabel text="Notes" />
+            <textarea
+              id={`fund-details-${fund.id}`}
+              rows={3}
+              className="mt-1 w-full rounded-input border border-input-border bg-card px-3 py-2 text-sm"
+              value={details}
+              onChange={(event) => setDetails(event.target.value)}
             />
           </label>
           <button

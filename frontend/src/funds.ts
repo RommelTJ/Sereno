@@ -80,10 +80,10 @@ export interface NewFund {
 }
 
 // The form's raw fields → what to post. Returns null without a name —
-// nothing should be posted. Blank emoji, target, date and monthly plan are
-// omitted so the server treats them as unset (no emoji / open-ended /
-// sinking); the saved amount becomes the first fund entry, appended after
-// the fund is created.
+// nothing should be posted. Blank emoji, target, date, monthly plan and
+// details are omitted so the server treats them as unset (no emoji /
+// open-ended / sinking / no details); the saved amount becomes the first
+// fund entry, appended after the fund is created.
 export function newFund(
   name: string,
   emoji: string,
@@ -91,11 +91,13 @@ export function newFund(
   rawSaved: string,
   targetDate: string,
   rawMonthly: string,
+  rawDetails: string,
 ): NewFund | null {
   const trimmed = name.trim()
   if (!trimmed) return null
   const target = parseAmount(rawTarget)
   const monthly = parseAmount(rawMonthly)
+  const details = rawDetails.trim()
   return {
     fund: {
       name: trimmed,
@@ -103,6 +105,7 @@ export function newFund(
       ...(target ? { target_amount: target } : {}),
       ...(targetDate ? { target_date: targetDate } : {}),
       ...(monthly ? { monthly_plan: monthly } : {}),
+      ...(details ? { details } : {}),
     },
     saved: parseAmount(rawSaved),
   }
@@ -112,19 +115,23 @@ export function newFund(
 // null, pausing the fund's monthly funding without archiving it, a blank
 // emoji becomes null, clearing it, and a blank (or 0) target becomes
 // null, making the fund open-ended — what a blank target means on the
-// new-fund form. The form seeds every field from the fund, so an
-// untouched one round-trips its current value.
+// new-fund form — and blank details become null, clearing them. Only the
+// edges of the details are trimmed: the line breaks inside are the list.
+// The form seeds every field from the fund, so an untouched one
+// round-trips its current value.
 export function fundEdit(
   name: string,
   emoji: string,
   rawTarget: string,
   rawMonthly: string,
+  details: string,
 ): FundUpdate {
   return {
     name: name.trim(),
     emoji: emoji || null,
     target_amount: parseAmount(rawTarget) || null,
     monthly_plan: parseAmount(rawMonthly) || null,
+    details: details.trim() || null,
   }
 }
 

@@ -26,12 +26,14 @@ def insert_fund(
     monthly_plan=None,
     active=1,
     emoji=None,
+    details=None,
 ):
     conn = connect()
     try:
         cursor = conn.execute(
-            "INSERT INTO fund (name, kind, target_amount, target_date, monthly_plan, active, emoji)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO fund"
+            " (name, kind, target_amount, target_date, monthly_plan, active, emoji, details)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 name,
                 kind,
@@ -40,6 +42,7 @@ def insert_fund(
                 to_cents(monthly_plan),
                 active,
                 emoji,
+                details,
             ),
         )
         conn.commit()
@@ -131,6 +134,7 @@ class TestGetFunds:
                 "monthly_plan": 500,
                 "balance": 10000,
                 "note": "$500 / mo · ~3.3 yrs to target",
+                "details": None,
             },
             {
                 "id": pool_id,
@@ -142,8 +146,24 @@ class TestGetFunds:
                 "monthly_plan": None,
                 "balance": 14000,
                 "note": "✓ fully funded — ready to spend",
+                "details": None,
             },
         ]
+
+    def test_a_fund_carries_its_hand_typed_details(self, client):
+        # details is the one hand-typed field: returned exactly as stored,
+        # line breaks and all, beside the note that is still derived from
+        # the fund's numbers.
+        fund_id = insert_fund(
+            "Front door",
+            target_amount=6000,
+            monthly_plan=250,
+            details="Estimate A — $4,200\nEstimate B — $5,100",
+        )
+        insert_fund_entry(fund_id, first_of_month(), 1000)
+        (fund,) = client.get("/api/funds").json()
+        assert fund["details"] == "Estimate A — $4,200\nEstimate B — $5,100"
+        assert fund["note"] == "$250 / mo · ~1.7 yrs to target"
 
     def test_omits_inactive_funds(self, client):
         insert_fund("Old fund", active=0)
@@ -235,6 +255,40 @@ class TestCreateFund:
         response = client.post("/api/funds", json={"name": "Pool fund"})
         assert response.status_code == 201
         assert response.json()["emoji"] is None
+
+    def test_persists_the_details(self, client):
+        details = "Estimate A — $4,200\nEstimate B — $5,100"
+        response = client.post("/api/funds", json={"name": "Front door", "details": details})
+        assert response.status_code == 201
+        assert response.json()["details"] == details
+        (fund,) = client.get("/api/funds").json()
+        assert fund["details"] == details
+
+    def test_omitted_details_are_null(self, client):
+        response = client.post("/api/funds", json={"name": "Front door"})
+        assert response.status_code == 201
+        assert response.json()["details"] is None
+
+    def test_strips_the_whitespace_around_the_details(self, client):
+        # The edges are trimmed; the line breaks inside are the list.
+        response = client.post(
+            "/api/funds",
+            json={"name": "Subscriptions", "details": "\n  Music — $11\nMaps — $4  \n"},
+        )
+        assert response.status_code == 201
+        assert response.json()["details"] == "Music — $11\nMaps — $4"
+
+    @pytest.mark.parametrize("blank", ["", "  \n "])
+    def test_blank_details_are_stored_as_null(self, client, blank):
+        # Nothing typed is no details at all, never an empty string the
+        # card would have to tell apart from null.
+        client.post("/api/funds", json={"name": "Reference", "details": "Estimate A — $4,200"})
+        response = client.post("/api/funds", json={"name": "Front door", "details": blank})
+        assert response.status_code == 201
+        assert response.json()["details"] is None
+        reference, fund = client.get("/api/funds").json()
+        assert reference["details"] == "Estimate A — $4,200"
+        assert fund["details"] is None
 
     def test_rejects_a_non_positive_target(self, client):
         response = client.post("/api/funds", json={"name": "Bad fund", "target_amount": 0})
@@ -641,6 +695,57 @@ class TestUpdateFund:
         response = client.put(f"/api/funds/{fund_id}", json={"emoji": None})
         assert response.status_code == 200
         assert response.json()["emoji"] is None
+
+    def test_revises_the_details_in_place(self, client):
+        # details is an inert field on the dimension row, like the name:
+        # a details-only edit leaves the plan, the target and the entry
+        # history exactly as they were — nothing is settled or re-anchored.
+        fund_id = insert_fund("Front door", target_amount=6000, monthly_plan=250)
+        insert_fund_entry(fund_id, first_of_month(), 1000)
+        details = "Estimate A — $4,200\nEstimate B — $5,100"
+        response = client.put(f"/api/funds/{fund_id}", json={"details": details})
+        assert response.status_code == 200
+        fund = response.json()
+        assert fund["details"] == details
+        assert fund["name"] == "Front door"
+        assert fund["target_amount"] == 6000
+        assert fund["monthly_plan"] == 250
+        (listed,) = client.get("/api/funds").json()
+        assert listed["details"] == details
+        assert fetch_fund_entries_with_source(fund_id) == [
+            (first_of_month(), 1000, 0, None),
+        ]
+
+    def test_an_update_without_details_leaves_them_untouched(self, client):
+        # An absent details key means "leave it", the same partial-update
+        # rule the name and the plan follow — a plan edit never wipes the
+        # typed context.
+        fund_id = insert_fund("Subscriptions", monthly_plan=40, details="Music — $11\nMaps — $4")
+        insert_fund_entry(fund_id, first_of_month(), 120)
+        response = client.put(f"/api/funds/{fund_id}", json={"monthly_plan": 45})
+        assert response.status_code == 200
+        assert response.json()["details"] == "Music — $11\nMaps — $4"
+
+    @pytest.mark.parametrize("cleared", [None, "", "  \n "])
+    def test_null_or_blank_details_clear_them(self, client, cleared):
+        # An explicit null clears the details, and so does a blank value —
+        # the funds screen's emptied textarea — never an empty string.
+        fund_id = insert_fund("Subscriptions", details="Music — $11\nMaps — $4")
+        insert_fund_entry(fund_id, first_of_month(), 120)
+        response = client.put(f"/api/funds/{fund_id}", json={"details": cleared})
+        assert response.status_code == 200
+        assert response.json()["details"] is None
+        (listed,) = client.get("/api/funds").json()
+        assert listed["details"] is None
+
+    def test_strips_the_whitespace_around_revised_details(self, client):
+        fund_id = insert_fund("Subscriptions")
+        insert_fund_entry(fund_id, first_of_month(), 120)
+        response = client.put(
+            f"/api/funds/{fund_id}", json={"details": "\n  Music — $11\nMaps — $4  \n"}
+        )
+        assert response.status_code == 200
+        assert response.json()["details"] == "Music — $11\nMaps — $4"
 
     def test_rejects_a_blank_name(self, client):
         fund_id = insert_fund("Emergency fund")
