@@ -2,6 +2,8 @@
 
 Each fund carries its latest balance from fund_entry (append-only, like
 balance_entry) and a note derived from its own numbers — never hand-typed.
+The hand-typed context lives beside it in details, which is stored and
+never computed.
 """
 
 import sqlite3
@@ -38,6 +40,7 @@ class Fund(BaseModel):
     monthly_plan: float | None
     balance: float
     note: str
+    details: str | None
 
 
 def _fund(row: sqlite3.Row) -> Fund:
@@ -240,7 +243,7 @@ def _fund_log_entry(row: sqlite3.Row) -> FundLogEntry:
 
 
 _FUND_QUERY = (
-    "SELECT id, name, emoji, kind, target_amount, target_date, monthly_plan,"
+    "SELECT id, name, emoji, kind, target_amount, target_date, monthly_plan, details,"
     " COALESCE((SELECT e.balance FROM fund_entry e WHERE e.fund_id = fund.id"
     "           ORDER BY e.as_of_date DESC, e.id DESC LIMIT 1), 0) AS balance"
     " FROM fund"
