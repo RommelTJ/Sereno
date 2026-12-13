@@ -95,12 +95,14 @@ class FundUpdate(BaseModel):
     the plan funding. An explicit null emoji clears it. A 0 or blank plan is
     stored as NULL — pausing and clearing are the same state, and "$0 / mo"
     never renders anywhere. A target is positive, as on create; an explicit
-    null target makes the fund open-ended."""
+    null target makes the fund open-ended. An explicit null or blank details
+    clears them; omitted, they stay as typed."""
 
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = None
     emoji: str | None = None
     target_amount: PositiveFloat | None = None
     monthly_plan: NonNegativeFloat | None = None
+    details: Details = None
 
 
 class FundTopUp(BaseModel):
@@ -364,9 +366,11 @@ def update_fund(fund_id: int, update: FundUpdate, db: Db) -> Fund:
     a category rename, so its identity fields are mutable and the
     append-only entry history is never rewritten. Only the fields the body
     carries are written: a plan-only edit keeps the name and emoji, and a
-    rename keeps the fund funding. A revised target moves the finish line
-    under the balance already parked — lowering it releases nothing — and
-    a NULL target makes the fund open-ended. A target that moves away — a
+    rename keeps the fund funding. Revised details are as inert as a
+    rename: nothing settles and no entry is appended. A revised target
+    moves the finish line under the balance already parked — lowering it
+    releases nothing — and a NULL target makes the fund open-ended. A
+    target that moves away — a
     higher one, or none — is the one edit that appends an entry: the
     catch-up reads the target each time it runs, so the months the fund
     sat at the old one would all read as owed. The plans due under the
