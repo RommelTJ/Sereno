@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import (
+    AfterValidator,
     BaseModel,
     Field,
     NonNegativeFloat,
@@ -63,6 +64,19 @@ def _fund(row: sqlite3.Row) -> Fund:
     )
 
 
+def _blank_to_none(value: str | None) -> str | None:
+    return value or None
+
+
+# Hand-typed details as a request carries them: the whitespace around
+# them is stripped — the line breaks inside are the list — and a blank
+# value is no details at all, stored as NULL like an explicit null.
+Details = Annotated[
+    Annotated[str, StringConstraints(strip_whitespace=True)] | None,
+    AfterValidator(_blank_to_none),
+]
+
+
 class FundCreate(BaseModel):
     """kind is derived, never sent: a blank target_date means a sinking fund,
     a set date means a goal. A blank target_amount is an open-ended fund."""
@@ -72,6 +86,7 @@ class FundCreate(BaseModel):
     target_amount: PositiveFloat | None = None
     target_date: date | None = None
     monthly_plan: NonNegativeFloat | None = None
+    details: Details = None
 
 
 class FundUpdate(BaseModel):
@@ -318,8 +333,9 @@ def list_funds(db: Db) -> list[Fund]:
 @router.post("/funds", status_code=201)
 def create_fund(fund: FundCreate, db: Db) -> Fund:
     cursor = db.execute(
-        "INSERT INTO fund (name, emoji, kind, target_amount, target_date, monthly_plan)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO fund"
+        " (name, emoji, kind, target_amount, target_date, monthly_plan, details)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
         (
             fund.name,
             fund.emoji,
@@ -327,6 +343,7 @@ def create_fund(fund: FundCreate, db: Db) -> Fund:
             to_cents(fund.target_amount),
             fund.target_date.isoformat() if fund.target_date else None,
             to_cents(fund.monthly_plan),
+            fund.details,
         ),
     )
     # The zero entry anchors the fund's history at creation, the way a new
