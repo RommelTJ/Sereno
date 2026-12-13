@@ -162,6 +162,27 @@ describe('Funds & goals card', () => {
       within(rows[2]).getByText('$300 / mo · open-ended'),
     ).toBeInTheDocument()
   })
+
+  it("tucks a fund's details behind a collapsed Notes disclosure", async () => {
+    renderFunds()
+
+    const rows = await screen.findAllByTestId('fund-row')
+    const summary = within(rows[1]).getByText('Notes')
+    expect(summary.tagName).toBe('SUMMARY')
+    expect(summary.closest('details')).not.toHaveAttribute('open')
+    const details = within(rows[1]).getByText(/Frame — \$6,400/)
+    expect(details).not.toBeVisible()
+    // The typed line breaks are the list, so they are kept as typed.
+    expect(details.textContent).toBe('Frame — $6,400\nWheels — $2,100')
+    expect(details).toHaveClass('whitespace-pre-wrap')
+  })
+
+  it('shows no Notes on a fund without details', async () => {
+    renderFunds()
+
+    const rows = await screen.findAllByTestId('fund-row')
+    expect(within(rows[0]).queryByText('Notes')).not.toBeInTheDocument()
+  })
 })
 
 describe('+ New fund or goal form', () => {
@@ -1268,6 +1289,18 @@ describe('filtering the fund log to a fund', () => {
       'aria-pressed',
       'false',
     )
+  })
+
+  it("never toggles on the card's notes", async () => {
+    // Opening the notes, or tapping into them to copy a figure, is not
+    // a pick of the fund — below lg that would scroll the page away.
+    renderFunds()
+    const rows = await screen.findAllByTestId('fund-row')
+
+    fireEvent.click(within(rows[1]).getByText('Notes'))
+    fireEvent.click(within(rows[1]).getByText(/Frame — \$6,400/))
+
+    expect(nameButton('🚲 Bike fund')).toHaveAttribute('aria-pressed', 'false')
   })
 
   it("never toggles on the card's own buttons or forms", async () => {
