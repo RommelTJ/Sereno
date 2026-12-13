@@ -256,6 +256,40 @@ class TestCreateFund:
         assert response.status_code == 201
         assert response.json()["emoji"] is None
 
+    def test_persists_the_details(self, client):
+        details = "Estimate A — $4,200\nEstimate B — $5,100"
+        response = client.post("/api/funds", json={"name": "Front door", "details": details})
+        assert response.status_code == 201
+        assert response.json()["details"] == details
+        (fund,) = client.get("/api/funds").json()
+        assert fund["details"] == details
+
+    def test_omitted_details_are_null(self, client):
+        response = client.post("/api/funds", json={"name": "Front door"})
+        assert response.status_code == 201
+        assert response.json()["details"] is None
+
+    def test_strips_the_whitespace_around_the_details(self, client):
+        # The edges are trimmed; the line breaks inside are the list.
+        response = client.post(
+            "/api/funds",
+            json={"name": "Subscriptions", "details": "\n  Music — $11\nMaps — $4  \n"},
+        )
+        assert response.status_code == 201
+        assert response.json()["details"] == "Music — $11\nMaps — $4"
+
+    @pytest.mark.parametrize("blank", ["", "  \n "])
+    def test_blank_details_are_stored_as_null(self, client, blank):
+        # Nothing typed is no details at all, never an empty string the
+        # card would have to tell apart from null.
+        client.post("/api/funds", json={"name": "Reference", "details": "Estimate A — $4,200"})
+        response = client.post("/api/funds", json={"name": "Front door", "details": blank})
+        assert response.status_code == 201
+        assert response.json()["details"] is None
+        reference, fund = client.get("/api/funds").json()
+        assert reference["details"] == "Estimate A — $4,200"
+        assert fund["details"] is None
+
     def test_rejects_a_non_positive_target(self, client):
         response = client.post("/api/funds", json={"name": "Bad fund", "target_amount": 0})
         assert response.status_code == 422
